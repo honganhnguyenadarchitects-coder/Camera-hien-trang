@@ -2,314 +2,19 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Pro 3D Space Scanner • Mobile/iPad Camera + AR + Claude + CAD/PDF</title>
-  <style>
-    :root {
-      --bg: #0b1120;
-      --panel: #1e293b;
-      --panel-dark: #0f172a;
-      --border: #334155;
-      --primary: #0284c7;
-      --primary-hover: #0369a1;
-      --accent: #38bdf8;
-      --success: #10b981;
-      --purple: #7c3aed;
-      --danger: #dc2626;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-    }
-
-    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
-
-    #app { display: flex; width: 100%; height: 100%; position: relative; }
-
-    /* Sidebar trên Desktop / Tablet ngang */
-    #sidebar {
-      width: 380px;
-      height: 100%;
-      background: var(--panel);
-      border-right: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      z-index: 20;
-      transition: transform 0.25s ease;
-    }
-
-    .sidebar-header {
-      padding: 12px 14px;
-      background: var(--panel-dark);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    .sidebar-header h1 { margin: 0; font-size: 15px; color: var(--accent); font-weight: 700; }
-    .sidebar-header span { font-size: 11px; color: var(--muted); }
-
-    /* Tabs điều hướng gọn gàng */
-    .tabs {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      background: var(--panel-dark);
-      border-bottom: 1px solid var(--border);
-    }
-    .tab-btn {
-      background: transparent;
-      border: none;
-      border-bottom: 2px solid transparent;
-      color: var(--muted);
-      padding: 10px 4px;
-      font-size: 11.5px;
-      font-weight: 600;
-      border-radius: 0;
-      cursor: pointer;
-    }
-    .tab-btn.active {
-      color: var(--accent);
-      border-bottom-color: var(--accent);
-      background: rgba(56, 189, 248, 0.08);
-    }
-
-    .tab-content {
-      flex: 1;
-      overflow-y: auto;
-      padding: 14px;
-      display: none;
-      flex-direction: column;
-      gap: 10px;
-      -webkit-overflow-scrolling: touch;
-    }
-    .tab-content.active { display: flex; }
-
-    h3 { margin: 4px 0 2px; font-size: 11.5px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.5px; }
-    label { display: block; font-size: 11.5px; color: #cbd5e1; margin-bottom: 3px; }
-    input, select, textarea, button {
-      width: 100%;
-      padding: 9px 10px;
-      border-radius: 8px;
-      border: 1px solid #475569;
-      background: var(--panel-dark);
-      color: var(--text);
-      font-size: 13px;
-    }
-    button {
-      background: var(--primary);
-      border: none;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      min-height: 38px;
-    }
-    button:active { transform: scale(0.98); }
-    button.secondary { background: #334155; }
-    button.success { background: #059669; }
-    button.active-tool { background: #16a34a; box-shadow: 0 0 0 2px #86efac; }
-    button.purple { background: var(--purple); }
-    button.danger { background: var(--danger); }
-
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-    .card {
-      background: var(--panel-dark);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .hint { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
-    #status-bar {
-      padding: 9px 14px;
-      background: var(--panel-dark);
-      border-top: 1px solid var(--border);
-      font-size: 12px;
-      color: #e2e8f0;
-      line-height: 1.35;
-    }
-
-    /* Vùng hiển thị 3D chính */
-    #viewer-wrap { flex: 1; position: relative; height: 100%; touch-action: none; }
-
-    /* Thanh công cụ nổi trên màn hình 3D (rất tiện cho iPad/Mobile) */
-    #floating-toolbar {
-      position: absolute;
-      top: 12px;
-      left: 12px;
-      right: 12px;
-      z-index: 15;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-      justify-content: space-between;
-      pointer-events: none;
-    }
-    .pill-group { display: flex; gap: 6px; flex-wrap: wrap; pointer-events: auto; }
-    .pill-btn {
-      width: auto;
-      padding: 7px 12px;
-      font-size: 12px;
-      border-radius: 999px;
-      background: rgba(15, 23, 42, 0.88);
-      border: 1px solid #475569;
-      backdrop-filter: blur(8px);
-      min-height: 34px;
-    }
-    .pill-btn.active { background: #16a34a; border-color: #86efac; }
-    #snap-badge {
-      pointer-events: none;
-      background: rgba(15, 23, 42, 0.88);
-      border: 1px solid #475569;
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 11.5px;
-      color: #e2e8f0;
-      backdrop-filter: blur(8px);
-    }
-
-    /* Nhãn kích thước 3D */
-    .label-3d {
-      background: rgba(15, 23, 42, 0.9);
-      color: #38bdf8;
-      border: 1px solid #38bdf8;
-      padding: 2px 6px;
-      border-radius: 4px;
-      font-size: 11px;
-      font-weight: 600;
-      white-space: nowrap;
-      pointer-events: none;
-    }
-    .label-measure {
-      background: rgba(6, 78, 59, 0.94);
-      color: #6ee7b7;
-      border: 1px solid #10b981;
-      padding: 2px 7px;
-      border-radius: 4px;
-      font-size: 11px;
-      font-weight: 700;
-      white-space: nowrap;
-      pointer-events: none;
-    }
-
-    /* Camera Live Scanner Modal cho iPad / Điện thoại */
-    #camera-modal {
-      position: fixed;
-      inset: 0;
-      background: #000;
-      z-index: 100;
-      display: none;
-      flex-direction: column;
-    }
-    #camera-modal.open { display: flex; }
-    #camera-video-wrap { position: relative; flex: 1; overflow: hidden; display: flex; align-items: center; justify-content: center; }
-    #camera-video { width: 100%; height: 100%; object-fit: cover; }
-    /* Lưới căn chỉnh kiến trúc 3x3 + thước horizon trên camera */
-    .cam-grid {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      background-image:
-        linear-gradient(to right, rgba(56, 189, 248, 0.28) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(56, 189, 248, 0.28) 1px, transparent 1px);
-      background-size: 33.333% 33.333%;
-    }
-    .cam-crosshair {
-      position: absolute;
-      width: 44px;
-      height: 44px;
-      border: 2px solid #10b981;
-      border-radius: 50%;
-      pointer-events: none;
-    }
-    .cam-tip {
-      position: absolute;
-      top: 16px;
-      left: 16px;
-      right: 16px;
-      background: rgba(15, 23, 42, 0.8);
-      color: #fff;
-      padding: 8px 12px;
-      border-radius: 8px;
-      font-size: 12px;
-      text-align: center;
-    }
-    #camera-controls {
-      padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
-      background: #0f172a;
-      display: grid;
-      grid-template-columns: 1fr 1.4fr 1fr;
-      gap: 10px;
-      align-items: center;
-    }
-
-    /* Overlay điều khiển khi đang quét WebXR AR thực tế */
-    #ar-overlay {
-      position: fixed;
-      inset: 0;
-      z-index: 90;
-      display: none;
-      flex-direction: column;
-      justify-content: space-between;
-      padding: 16px;
-      pointer-events: none;
-    }
-    #ar-overlay.active { display: flex; }
-    #ar-hud {
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid #38bdf8;
-      border-radius: 12px;
-      padding: 10px 14px;
-      font-size: 13px;
-      text-align: center;
-      pointer-events: auto;
-    }
-    #ar-actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      gap: 8px;
-      pointer-events: auto;
-      padding-bottom: env(safe-area-inset-bottom);
-    }
-
-    /* Danh sách vật thể & đường đo */
-    .item-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: var(--panel-dark);
-      border: 1px solid var(--border);
-      padding: 7px 10px;
-      border-radius: 8px;
-      font-size: 12px;
-      gap: 6px;
-    }
-    .item-row button { width: auto; padding: 4px 8px; min-height: 26px; font-size: 11px; }
-
-    /* Responsive cho Điện thoại & iPad dọc */
-    @media (max-width: 860px) {
-      #app { flex-direction: column; }
-      #viewer-wrap { height: 54%; flex: none; }
-      #sidebar {
-        width: 100%;
-        height: 46%;
-        border-right: none;
-        border-top: 1px solid var(--border);
-      }
-      #sidebar.collapsed { height: 48px; }
-      #sidebar.collapsed .tabs,
-      #sidebar.collapsed .tab-content,
-      #sidebar.collapsed #status-bar { display: none; }
-    }
-  </style>
-
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Camera Hiện Trạng • Quét & lập hồ sơ hiện trạng 3D</title>
+  <meta name="description" content="Khảo sát hiện trạng bằng iPad/điện thoại: quét AR, chụp ảnh + Claude AI, mặt bằng đa giác, cửa, mặt đứng, xuất DXF/PDF." />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Hiện Trạng" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="css/app.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
   <script type="importmap">
     {
       "imports": {
@@ -321,1114 +26,272 @@
 </head>
 <body>
   <div id="app">
-    <!-- Bảng điều khiển chuyên nghiệp -->
     <aside id="sidebar">
       <div class="sidebar-header">
         <div>
-          <h1>3D Space Scanner Pro</h1>
-          <span>iPad / Mobile Camera • AR • Claude AI • CAD/PDF</span>
+          <h1>Camera Hiện Trạng</h1>
+          <span>Quét AR • Claude AI • Mặt bằng • Mặt đứng • DXF/PDF <span id="offline-badge" class="badge-offline"></span></span>
         </div>
-        <button id="btnToggleSheet" class="secondary" style="width:auto; padding:5px 10px; min-height:30px; font-size:11px;">Thu gọn</button>
+        <div class="row" style="flex:none; gap:6px;">
+          <button id="install-btn" class="success" style="width:auto; padding:5px 10px; min-height:30px; font-size:11px;">Cài app</button>
+          <button id="btnToggleSheet" class="secondary" style="width:auto; padding:5px 10px; min-height:30px; font-size:11px;">Thu gọn</button>
+        </div>
+      </div>
+
+      <div class="room-bar">
+        <select id="roomSelect" aria-label="Chọn phòng"></select>
+        <button id="btnAddRoom" class="secondary" title="Thêm phòng">+ Phòng</button>
       </div>
 
       <div class="tabs">
-        <button class="tab-btn active" data-tab="tab-scan">📷 Quét Cam/AR</button>
-        <button class="tab-btn" data-tab="tab-model">🧊 Phòng & Đồ</button>
-        <button class="tab-btn" data-tab="tab-measure">📏 Đo bắt điểm</button>
-        <button class="tab-btn" data-tab="tab-export">📐 Xuất CAD/PDF</button>
+        <button class="tab-btn" data-tab="tab-project">🗂 Dự án</button>
+        <button class="tab-btn active" data-tab="tab-scan">📷 Quét</button>
+        <button class="tab-btn" data-tab="tab-plan">📐 Mặt bằng</button>
+        <button class="tab-btn" data-tab="tab-measure">📏 Đo & Ảnh</button>
+        <button class="tab-btn" data-tab="tab-export">📤 Xuất</button>
       </div>
 
-      <!-- TAB 1: QUÉT CAMERA & AR & CLAUDE -->
+      <!-- TAB DỰ ÁN -->
+      <div id="tab-project" class="tab-content">
+        <div class="card">
+          <h3>Thông tin dự án (in vào khung tên)</h3>
+          <div><label>Tên công trình</label><input id="prjName" type="text" /></div>
+          <div><label>Địa chỉ</label><input id="prjAddress" type="text" /></div>
+          <div class="grid-2">
+            <div><label>Chủ đầu tư</label><input id="prjClient" type="text" /></div>
+            <div><label>Người khảo sát</label><input id="prjSurveyor" type="text" /></div>
+          </div>
+          <div class="hint">Tự động lưu trên thiết bị (IndexedDB), dùng được khi không có mạng.</div>
+        </div>
+        <div class="card">
+          <h3>Phòng đang chọn</h3>
+          <div class="grid-2">
+            <div><label>Tên phòng</label><input id="roomName" type="text" /></div>
+            <div><label>Vị trí trên tổng MB X / Z (m)</label>
+              <div class="row"><input id="roomOX" type="number" step="0.05" /><input id="roomOZ" type="number" step="0.05" /></div>
+            </div>
+          </div>
+          <div><label>Ghi chú hiện trạng (nứt, thấm, vật liệu...)</label><textarea id="roomNotes" rows="2"></textarea></div>
+          <div class="grid-3">
+            <button id="btnDupRoom" class="secondary">Nhân bản</button>
+            <button id="btnAutoArrange" class="secondary">Xếp tự động</button>
+            <button id="btnDelRoom" class="danger">Xóa phòng</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Quản lý dự án</h3>
+          <select id="projectSelect" aria-label="Danh sách dự án"></select>
+          <div class="grid-3">
+            <button id="btnNewProject" class="secondary">+ Dự án mới</button>
+            <button id="btnExportJSON" class="secondary">Sao lưu .json</button>
+            <button id="btnImportJSON" class="secondary">Mở .json</button>
+          </div>
+          <input id="jsonInput" type="file" accept=".json,application/json" hidden />
+          <button id="btnDelProject" class="danger">Xóa dự án này</button>
+        </div>
+      </div>
+
+      <!-- TAB QUÉT -->
       <div id="tab-scan" class="tab-content active">
         <div class="card">
-          <h3>1. Quét trực tiếp bằng Camera (iPad / Điện thoại)</h3>
+          <h3>1. Quét AR thực tế (Android Chrome / thiết bị có WebXR)</h3>
+          <button id="btnStartAR" class="purple">🥽 Bắt đầu quét AR</button>
           <div class="grid-2">
-            <button id="btnOpenCamera" class="success">📷 Mở Camera Quét</button>
-            <button id="btnStartAR" class="purple">🥽 Quét AR Thực Tế</button>
+            <label class="chk"><input id="arOrtho" type="checkbox" checked /> Tự vuông góc ±8°</label>
+            <select id="arTarget"><option value="new">Tạo phòng mới</option><option value="replace">Thay phòng đang chọn</option></select>
           </div>
-          <div class="hint">
-            • <b>Mở Camera Quét:</b> Dùng camera sau iPad/điện thoại chụp góc phòng (có lưới căn thẳng đứng) rồi gửi Claude AI dựng 3D.<br>
-            • <b>Quét AR Thực Tế:</b> Chạm trực tiếp các góc tường ngoài đời thật qua camera (hỗ trợ WebXR / ARCore / iPad WebXR).
-          </div>
+          <div class="hint" id="arSupportHint">• Chạm lần lượt các <b>góc tường ở chân tường</b> → mặt bằng đa giác thật (phòng chữ L, vát góc...).<br>• Chế độ <b>Đo cao</b>: chấm chân tường rồi ngắm lên mép trần.<br>• Chế độ <b>Thước</b>: đo nhanh 2 điểm bất kỳ.</div>
         </div>
-
         <div class="card">
-          <h3>2. Claude Vision AI — Phân tích kích thước</h3>
-          <div>
-            <label>Claude API Key (lưu tự động trên thiết bị)</label>
-            <input id="apiKey" type="password" placeholder="sk-ant-api03-..." />
+          <h3>2. Nhập theo thước laser (iPad / iPhone)</h3>
+          <textarea id="laserInput" rows="4" placeholder="Mỗi dòng 1 tường: chiều dài [góc rẽ]&#10;4.25&#10;3.60&#10;1.20 -90   (rẽ phải)&#10;2.00&#10;..."></textarea>
+          <div class="grid-2">
+            <div><label>Chiều cao trần (m)</label><input id="laserH" type="number" step="0.01" value="2.8" /></div>
+            <div><label>&nbsp;</label><button id="btnLaserBuild" class="success">Dựng mặt bằng</button></div>
           </div>
-          <div>
-            <label>Hoặc chọn ảnh chụp có sẵn từ thư viện</label>
-            <input id="imgInput" type="file" accept="image/*" />
+          <div class="hint">Đi dọc tường ngược chiều kim đồng hồ (nhìn từ trên): mỗi góc mặc định rẽ trái 90°; góc lồi vào trong phòng ghi -90, góc xiên ghi số độ (VD 45). Thiếu tường cuối sẽ tự khép kín; đủ tường thì sai số khép được bình sai và báo lại.</div>
+        </div>
+        <div class="card">
+          <h3>3. Chụp ảnh + Claude AI dựng phòng</h3>
+          <button id="btnOpenCamera" class="success">📷 Mở camera</button>
+          <div><label>Hoặc chọn 1–6 ảnh cùng một phòng</label><input id="imgInput" type="file" accept="image/*" multiple /></div>
+          <div><label>Vật chuẩn tham chiếu</label><textarea id="extraNote" rows="2" placeholder="VD: cửa đi cao 2.1m, gạch 600x600, trần ~2.8m"></textarea></div>
+          <label class="chk"><input id="aiUseKnown" type="checkbox" checked /> Dùng số đo đã có của phòng làm chuẩn</label>
+          <div class="grid-2">
+            <div><label>Model</label><select id="aiModel"></select></div>
+            <div><label>Claude API Key</label><input id="apiKey" type="password" placeholder="sk-ant-..." autocomplete="off" /></div>
           </div>
-          <div>
-            <label>Vật chuẩn tham chiếu (giúp Claude đo chuẩn xác hơn)</label>
-            <textarea id="extraNote" rows="2" placeholder="Ví dụ: Cửa đi cao 2.1m, gạch lát nền 60x60cm, trần cao khoảng 2.8m..."></textarea>
+          <button id="btnAnalyzeUpload">✨ Phân tích ảnh & dựng 3D</button>
+          <div class="hint">Key chỉ lưu trên thiết bị này và gửi thẳng tới api.anthropic.com.</div>
+        </div>
+        <div class="card">
+          <h3>4. Nhập mô hình quét LiDAR (tham chiếu)</h3>
+          <input id="meshInput" type="file" accept=".glb,.gltf,.obj" />
+          <div class="grid-2">
+            <button id="btnMeshTrace" class="secondary">Lấy mặt bằng từ mô hình</button>
+            <button id="btnMeshClear" class="danger">Bỏ mô hình</button>
           </div>
-          <button id="btnAnalyzeUpload">✨ Phân tích ảnh & Dựng 3D</button>
+          <div class="hint">Mở file .glb/.obj từ app LiDAR (3D Scanner App, Scaniverse, Polycam...) để đo bắt điểm trực tiếp lên bề mặt quét và vẽ lại mặt bằng chuẩn.</div>
         </div>
       </div>
 
-      <!-- TAB 2: CHỈNH PHÒNG & VẬT THỂ -->
-      <div id="tab-model" class="tab-content">
+      <!-- TAB MẶT BẰNG -->
+      <div id="tab-plan" class="tab-content">
         <div class="card">
-          <h3>Kích thước không gian phòng (mét)</h3>
-          <div class="grid-3">
-            <div><label>Dài (X)</label><input id="roomW" type="number" step="0.05" value="5.0" /></div>
-            <div><label>Rộng (Z)</label><input id="roomD" type="number" step="0.05" value="4.0" /></div>
-            <div><label>Cao (Y)</label><input id="roomH" type="number" step="0.05" value="2.8" /></div>
-          </div>
-          <button id="btnUpdateRoom">Cập nhật kích thước phòng</button>
+          <div class="kpi" id="roomKpi"></div>
+          <div id="roomWarn" class="warn"></div>
         </div>
-
         <div class="card">
-          <h3>Thêm vật thể / Đồ nội thất hiện trạng (m)</h3>
-          <input id="itemName" type="text" value="Tủ kệ hiện trạng" placeholder="Tên vật thể (vd: Cửa sổ, Bàn, Tủ...)" />
+          <h3>Công cụ mặt bằng</h3>
           <div class="grid-3">
-            <div><label>Rộng (X)</label><input id="itemW" type="number" step="0.05" value="1.2" /></div>
-            <div><label>Sâu (Z)</label><input id="itemD" type="number" step="0.05" value="0.6" /></div>
-            <div><label>Cao (Y)</label><input id="itemH" type="number" step="0.05" value="2.0" /></div>
+            <button id="btnDraw" class="secondary">✏️ Vẽ phòng</button>
+            <button id="btnEditPts" class="secondary">✋ Kéo góc</button>
+            <button id="btnOrtho" class="secondary">⟂ Vuông góc</button>
           </div>
-          <div class="grid-2">
-            <div><label>Tọa độ tâm X (m)</label><input id="itemX" type="number" step="0.05" value="1.0" /></div>
-            <div><label>Tọa độ tâm Z (m)</label><input id="itemZ" type="number" step="0.05" value="0.5" /></div>
+          <div class="grid-3">
+            <div><label>Cao trần (m)</label><input id="roomH" type="number" step="0.01" /></div>
+            <div><label>Dày tường (mm)</label><input id="roomT" type="number" step="10" /></div>
+            <div><label>Phòng chữ nhật</label><button id="btnRect" class="secondary">D×R…</button></div>
           </div>
-          <button id="btnAddItem" class="secondary">+ Thêm vật thể vào 3D</button>
         </div>
-
-        <h3>Danh sách vật thể hiện trạng</h3>
-        <div id="itemsList" style="display:flex; flex-direction:column; gap:6px;"></div>
+        <div class="card">
+          <h3>Tường (sửa chiều dài trực tiếp)</h3>
+          <table class="walls"><thead><tr><th>Tường</th><th>Dài (m)</th><th>Thêm</th></tr></thead><tbody id="wallsBody"></tbody></table>
+          <label class="chk"><input id="wallTap" type="checkbox" /> Chạm vào tường trên 3D để đặt cửa</label>
+          <select id="wallTapType"><option value="door">Cửa đi 900×2100</option><option value="window">Cửa sổ 1200×1400, bậu 900</option></select>
+        </div>
+        <div class="card">
+          <h3>Cửa đi / cửa sổ</h3>
+          <table class="walls"><thead><tr><th>Loại</th><th>T</th><th>Cách góc</th><th>R</th><th>C</th><th>Bậu</th><th></th></tr></thead><tbody id="openingsBody"></tbody></table>
+        </div>
+        <div class="card">
+          <h3>Vật thể / nội thất hiện trạng (m)</h3>
+          <input id="itemName" type="text" value="Tủ kệ hiện trạng" />
+          <div class="grid-3">
+            <div><label>Rộng</label><input id="itemW" type="number" step="0.05" value="1.2" /></div>
+            <div><label>Sâu</label><input id="itemD" type="number" step="0.05" value="0.6" /></div>
+            <div><label>Cao</label><input id="itemH" type="number" step="0.05" value="2.0" /></div>
+          </div>
+          <div class="grid-3">
+            <div><label>Tâm X</label><input id="itemX" type="number" step="0.05" value="1.0" /></div>
+            <div><label>Tâm Z</label><input id="itemZ" type="number" step="0.05" value="0.5" /></div>
+            <div><label>Xoay (°)</label><input id="itemR" type="number" step="15" value="0" /></div>
+          </div>
+          <button id="btnAddItem" class="secondary">+ Thêm vật thể</button>
+          <div id="itemsList" style="display:flex; flex-direction:column; gap:6px;"></div>
+        </div>
       </div>
 
-      <!-- TAB 3: ĐO BẮT ĐIỂM 3D -->
+      <!-- TAB ĐO & ẢNH -->
       <div id="tab-measure" class="tab-content">
         <div class="card">
-          <h3>Công cụ đo bắt điểm chính xác (3D Snap)</h3>
+          <h3>Đo bắt điểm 3D</h3>
           <div class="grid-2">
             <button id="btnToggleMeasure" class="secondary">📏 Bật đo bắt điểm</button>
-            <button id="btnClearMeasures" class="danger">Xóa tất cả đường đo</button>
+            <button id="btnClearMeasures" class="danger">Xóa các đường đo</button>
           </div>
-          <div class="hint">
-            • Chạm/di chuyển trên 3D để bắt dính vào <b>Góc đỉnh (đỏ)</b>, <b>Trung điểm cạnh (vàng)</b> hoặc <b>Lưới sàn 0.1m (xanh)</b>.<br>
-            • Chạm Điểm 1 → Điểm 2 để hiển thị khoảng cách thực 3D và <code>ΔX, ΔY, ΔZ</code>.
-          </div>
+          <div class="hint">Bắt dính: <b>góc (đỏ)</b>, <b>trung điểm (vàng)</b>, <b>bề mặt mô hình quét (tím)</b>, <b>lưới sàn 1cm (xanh)</b>.</div>
+          <div id="measuresList" style="display:flex; flex-direction:column; gap:6px;"></div>
         </div>
-
-        <h3>Các đoạn đã đo</h3>
-        <div id="measuresList" style="display:flex; flex-direction:column; gap:6px;"></div>
+        <div class="card">
+          <h3>Ảnh hiện trạng gắn vị trí</h3>
+          <div class="grid-2">
+            <button id="btnPhotoCam" class="success">📸 Chụp ảnh</button>
+            <button id="btnPhotoPick" class="secondary">🖼 Chọn ảnh</button>
+          </div>
+          <div class="hint">Sau khi chụp, chạm lên mặt bằng 3D để ghim vị trí đứng chụp. Ảnh được đánh số P1, P2… khớp với bản vẽ PDF.</div>
+          <input id="photoInput" type="file" accept="image/*" multiple hidden />
+          <div id="photoGrid" class="photo-grid"></div>
+        </div>
       </div>
 
-      <!-- TAB 4: XUẤT CAD & PDF -->
+      <!-- TAB XUẤT -->
       <div id="tab-export" class="tab-content">
         <div class="card">
-          <h3>Xuất hồ sơ bản vẽ kỹ thuật</h3>
-          <button id="btnExportDXF" class="purple">📐 Xuất file AutoCAD (.DXF)</button>
-          <button id="btnExportPDF" class="success">📄 Xuất PDF Mặt Bằng Kỹ Thuật (A4)</button>
-          <div class="hint">
-            • <b>File .DXF:</b> Chuẩn hệ mét, tách sẵn các layer <code>WALLS</code>, <code>FURNITURE</code>, <code>DIMENSIONS</code>, <code>TEXT</code> mở trực tiếp trên AutoCAD / ZWCAD / BricsCAD.<br>
-            • <b>File .PDF:</b> Xuất mặt bằng 2D tỷ lệ chuẩn, kích thước phủ bì, vị trí nội thất, các đường đo 3D và khung tên khảo sát.
+          <h3>Hồ sơ bản vẽ</h3>
+          <div class="grid-2">
+            <div><label>Khổ giấy PDF</label><select id="pdfPaper"><option value="a3">A3 ngang</option><option value="a4">A4 ngang</option></select></div>
+            <div><label>Đơn vị DXF</label><select id="dxfUnit"><option value="mm">mm (khuyên dùng)</option><option value="m">m</option></select></div>
           </div>
+          <label class="chk"><input id="pdfPhotos" type="checkbox" checked /> Kèm trang ảnh hiện trạng</label>
+          <button id="btnExportPDF" class="success">📄 PDF: tổng MB + MB từng phòng + mặt đứng + ảnh</button>
+          <button id="btnExportDXF" class="purple">📐 AutoCAD .DXF (tất cả phòng)</button>
+          <div class="hint">DXF R12 tách layer A-WALL, A-DOOR, A-GLAZ, A-FURN, A-DIMS, A-ANNO-TEXT, A-AREA, A-PHOTO; giữ tiếng Việt có dấu.</div>
+        </div>
+        <div class="card">
+          <h3>Dữ liệu & mô hình</h3>
+          <div class="grid-2">
+            <button id="btnExportGLB" class="secondary">🧊 Mô hình 3D .glb</button>
+            <button id="btnExportCSV" class="secondary">📊 Khối lượng .csv</button>
+          </div>
+          <div class="hint">.glb mở bằng SketchUp (plugin), Blender, Revit (qua chuyển đổi), Windows 3D Viewer. CSV mở bằng Excel.</div>
         </div>
       </div>
 
-      <div id="status-bar">Sẵn sàng. Dùng trên iPad/điện thoại: mở tab "Quét Cam/AR" hoặc xoay trực tiếp mô hình 3D.</div>
+      <div id="status-bar">Sẵn sàng.</div>
     </aside>
 
-    <!-- Khung hiển thị 3D -->
     <main id="viewer-wrap">
       <div id="floating-toolbar">
         <div class="pill-group">
-          <button id="pillMeasure" class="pill-btn">📏 Đo bắt điểm</button>
-          <button id="pillCam" class="pill-btn">📷 Quét Camera</button>
-          <button id="pillTopView" class="pill-btn">🧭 Mặt bằng 2D</button>
-          <button id="pillIsoView" class="pill-btn">🧊 Phối cảnh 3D</button>
+          <button id="pillMeasure" class="pill-btn">📏 Đo</button>
+          <button id="pillCam" class="pill-btn">📷 Camera</button>
+          <button id="pillTopView" class="pill-btn">🧭 Mặt bằng</button>
+          <button id="pillIsoView" class="pill-btn">🧊 3D</button>
+          <button id="pillUndo" class="pill-btn">↶ Hoàn tác</button>
         </div>
         <div id="snap-badge">Chế độ: Xem 3D tự do</div>
       </div>
     </main>
   </div>
 
-  <!-- MODAL CAMERA TRỰC TIẾP CHO IPAD / ĐIỆN THOẠI -->
+  <!-- CAMERA -->
   <div id="camera-modal">
     <div id="camera-video-wrap">
       <video id="camera-video" autoplay playsinline muted></video>
       <div class="cam-grid"></div>
       <div class="cam-crosshair"></div>
-      <div class="cam-tip">Căn các cạnh tường song song với lưới xanh • Đứng ở góc phòng để thấy rõ sàn & trần</div>
+      <div class="cam-tip">Đứng ở góc phòng, thấy rõ sàn & trần • Chụp 2–4 góc đối diện để AI đo chuẩn hơn</div>
     </div>
     <div id="camera-controls">
       <button id="btnCloseCamera" class="secondary">Đóng</button>
-      <button id="btnCaptureAnalyze" class="success">📸 Chụp & Dựng 3D</button>
-      <button id="btnSwitchCam" class="secondary">🔄 Đổi Cam</button>
+      <button id="btnCapturePhoto" class="purple">📸 Lưu ảnh</button>
+      <button id="btnCaptureAnalyze" class="success">✨ AI dựng (<span id="camQueue">0</span>)</button>
+      <button id="btnSwitchCam" class="secondary">🔄 Đổi</button>
     </div>
   </div>
 
-  <!-- OVERLAY QUÉT AR WEBXR THỰC TẾ -->
+  <!-- AR OVERLAY -->
   <div id="ar-overlay">
     <div id="ar-hud">
-      <b>Chế độ Quét AR Thực Tế:</b> Di chuyển iPad/điện thoại hướng xuống sàn để nhận diện mặt phẳng, sau đó chạm "Chấm góc tường" lần lượt theo chu vi phòng.
-      <div id="ar-points-info" style="margin-top:4px; color:#38bdf8;">Đã chấm: 0 điểm</div>
+      <div id="ar-help">Hướng máy xuống sàn cho tới khi thấy vòng tròn xanh, rồi chấm góc tường.</div>
+      <div id="ar-live">—</div>
+      <div id="ar-points-info" style="margin-top:4px; color:#38bdf8;">Đã chấm: 0 góc</div>
+      <div id="ar-modes">
+        <button data-armode="corner" class="active">📍 Góc tường</button>
+        <button data-armode="height">↕ Đo cao</button>
+        <button data-armode="tape">📏 Thước</button>
+      </div>
     </div>
     <div id="ar-actions">
-      <button id="btnExitAR" class="danger">Thoát AR</button>
-      <button id="btnARAddPoint" class="success">📍 Chấm góc tường</button>
-      <button id="btnARFinish" class="purple">✅ Dựng phòng 3D</button>
+      <button id="btnExitAR" class="danger">Thoát</button>
+      <button id="btnARAddPoint" class="success">📍 Chấm</button>
+      <button id="btnARUndo" class="secondary">↶ Xóa điểm</button>
+      <button id="btnARFinish" class="purple" style="grid-column: span 3;">✅ Dựng mặt bằng</button>
     </div>
   </div>
 
-  <script type="module">
-    import * as THREE from 'three';
-    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-    import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-
-    const container = document.getElementById('viewer-wrap');
-    const statusBar = document.getElementById('status-bar');
-    const snapBadge = document.getElementById('snap-badge');
-    const apiKeyInput = document.getElementById('apiKey');
-
-    // Khôi phục API Key đã lưu trên trình duyệt
-    apiKeyInput.value = localStorage.getItem('claude_scanner_api_key') || '';
-    apiKeyInput.addEventListener('change', () => {
-      localStorage.setItem('claude_scanner_api_key', apiKeyInput.value.trim());
-    });
-
-    const setStatus = (msg) => { statusBar.textContent = msg; };
-
-    // Trạng thái dữ liệu trung tâm
-    const state = {
-      room: { w: 5.0, d: 4.0, h: 2.8 },
-      items: [
-        { name: 'Bàn làm việc', w: 1.4, d: 0.7, h: 0.75, x: 1.2, z: 0.55 },
-        { name: 'Tủ hồ sơ', w: 0.9, d: 0.45, h: 1.8, x: 4.3, z: 0.4 }
-      ],
-      measures: [],
-      measureMode: false,
-      pendingStart: null,
-      currentSnap: null
-    };
-
-    // ================= QUẢN LÝ TABS & BOTTOM SHEET MOBILE =================
-    document.querySelectorAll('.tab-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-        document.querySelectorAll('.tab-content').forEach((c) => c.classList.remove('active'));
-        btn.classList.add('active');
-        document.getElementById(btn.dataset.tab).classList.add('active');
-        document.getElementById('sidebar').classList.remove('collapsed');
-        onResize();
-      });
-    });
-
-    const btnToggleSheet = document.getElementById('btnToggleSheet');
-    btnToggleSheet.addEventListener('click', () => {
-      const sb = document.getElementById('sidebar');
-      sb.classList.toggle('collapsed');
-      btnToggleSheet.textContent = sb.classList.contains('collapsed') ? 'Mở rộng' : 'Thu gọn';
-      setTimeout(onResize, 260);
-    });
-
-    // ================= KHỞI TẠO THREE.JS SCENE =================
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0b1120);
-
-    const camera = new THREE.PerspectiveCamera(50, container.clientWidth / container.clientHeight, 0.05, 100);
-    camera.position.set(6.5, 5.5, 6.5);
-
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.xr.enabled = true;
-    container.appendChild(renderer.domElement);
-
-    const labelRenderer = new CSS2DRenderer();
-    labelRenderer.setSize(container.clientWidth, container.clientHeight);
-    labelRenderer.domElement.style.position = 'absolute';
-    labelRenderer.domElement.style.top = '0';
-    labelRenderer.domElement.style.pointerEvents = 'none';
-    container.appendChild(labelRenderer.domElement);
-
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.07;
-
-    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
-    const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
-    dirLight.position.set(6, 10, 7);
-    scene.add(dirLight);
-
-    const grid = new THREE.GridHelper(20, 20, 0x334155, 0x1e293b);
-    grid.position.y = -0.002;
-    scene.add(grid);
-
-    const spaceGroup = new THREE.Group();
-    const itemsGroup = new THREE.Group();
-    const measuresGroup = new THREE.Group();
-    scene.add(spaceGroup, itemsGroup, measuresGroup);
-
-    // Marker bắt điểm & đường đo tạm
-    const snapMarker = new THREE.Mesh(
-      new THREE.SphereGeometry(0.07, 16, 16),
-      new THREE.MeshBasicMaterial({ color: 0xef4444, depthTest: false })
-    );
-    snapMarker.visible = false;
-    snapMarker.renderOrder = 999;
-    scene.add(snapMarker);
-
-    const previewLine = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-      new THREE.LineDashedMaterial({ color: 0x10b981, dashSize: 0.12, gapSize: 0.08, depthTest: false })
-    );
-    previewLine.visible = false;
-    previewLine.renderOrder = 998;
-    scene.add(previewLine);
-
-    const previewDiv = document.createElement('div');
-    previewDiv.className = 'label-measure';
-    const previewLabel = new CSS2DObject(previewDiv);
-    previewLabel.visible = false;
-    scene.add(previewLabel);
-
-    function clearGroup(group) {
-      while (group.children.length > 0) {
-        const obj = group.children[0];
-        obj.traverse((child) => {
-          if (child.element && child.element.parentNode) {
-            child.element.parentNode.removeChild(child.element);
-          }
-        });
-        group.remove(obj);
-      }
-    }
-
-    function formatMeters(val) {
-      return `${val.toFixed(2)}m (${Math.round(val * 100)}cm)`;
-    }
-
-    function addDimensionLine(parent, startVec, endVec, text, className = 'label-3d', lineColor = 0x38bdf8) {
-      const geo = new THREE.BufferGeometry().setFromPoints([startVec, endVec]);
-      const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: lineColor }));
-      parent.add(line);
-
-      const mid = new THREE.Vector3().addVectors(startVec, endVec).multiplyScalar(0.5);
-      const div = document.createElement('div');
-      div.className = className;
-      div.textContent = text;
-      const label = new CSS2DObject(div);
-      label.position.copy(mid);
-      parent.add(label);
-    }
-
-    function buildRoom(w, d, h) {
-      state.room = { w, d, h };
-      document.getElementById('roomW').value = w;
-      document.getElementById('roomD').value = d;
-      document.getElementById('roomH').value = h;
-      clearGroup(spaceGroup);
-
-      const floor = new THREE.Mesh(
-        new THREE.PlaneGeometry(w, d),
-        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85, side: THREE.DoubleSide })
-      );
-      floor.rotation.x = -Math.PI / 2;
-      floor.position.set(w / 2, 0, d / 2);
-      spaceGroup.add(floor);
-
-      const wire = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.BoxGeometry(w, h, d)),
-        new THREE.LineBasicMaterial({ color: 0x64748b })
-      );
-      wire.position.set(w / 2, h / 2, d / 2);
-      spaceGroup.add(wire);
-
-      addDimensionLine(spaceGroup, new THREE.Vector3(0, 0.04, d + 0.35), new THREE.Vector3(w, 0.04, d + 0.35), `Dài: ${formatMeters(w)}`);
-      addDimensionLine(spaceGroup, new THREE.Vector3(w + 0.35, 0.04, 0), new THREE.Vector3(w + 0.35, 0.04, d), `Rộng: ${formatMeters(d)}`);
-      addDimensionLine(spaceGroup, new THREE.Vector3(-0.35, 0, 0), new THREE.Vector3(-0.35, h, 0), `Cao: ${formatMeters(h)}`);
-
-      controls.target.set(w / 2, h * 0.35, d / 2);
-      controls.update();
-    }
-
-    function renderItems() {
-      clearGroup(itemsGroup);
-      const listEl = document.getElementById('itemsList');
-      listEl.innerHTML = '';
-
-      state.items.forEach((item, index) => {
-        const holder = new THREE.Group();
-        const mesh = new THREE.Mesh(
-          new THREE.BoxGeometry(item.w, item.h, item.d),
-          new THREE.MeshStandardMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.85, roughness: 0.5 })
-        );
-        mesh.position.set(item.x, item.h / 2, item.z);
-        holder.add(mesh);
-
-        const outline = new THREE.LineSegments(
-          new THREE.EdgesGeometry(mesh.geometry),
-          new THREE.LineBasicMaterial({ color: 0xfef08a })
-        );
-        outline.position.copy(mesh.position);
-        holder.add(outline);
-
-        addDimensionLine(
-          holder,
-          new THREE.Vector3(item.x - item.w / 2, item.h + 0.12, item.z + item.d / 2),
-          new THREE.Vector3(item.x + item.w / 2, item.h + 0.12, item.z + item.d / 2),
-          `${item.name}: ${item.w.toFixed(2)}×${item.d.toFixed(2)}×${item.h.toFixed(2)}m`
-        );
-        itemsGroup.add(holder);
-
-        // Render danh sách quản lý
-        const row = document.createElement('div');
-        row.className = 'item-row';
-        row.innerHTML = `<span><b>${item.name}</b> (${item.w.toFixed(2)}×${item.d.toFixed(2)}×${item.h.toFixed(2)}m)</span>`;
-        const delBtn = document.createElement('button');
-        delBtn.className = 'danger';
-        delBtn.textContent = 'Xóa';
-        delBtn.onclick = () => {
-          state.items.splice(index, 1);
-          renderItems();
-        };
-        row.appendChild(delBtn);
-        listEl.appendChild(row);
-      });
-    }
-
-    function renderMeasures() {
-      clearGroup(measuresGroup);
-      const listEl = document.getElementById('measuresList');
-      listEl.innerHTML = '';
-
-      state.measures.forEach((m, idx) => {
-        const holder = new THREE.Group();
-        const dist = m.p1.distanceTo(m.p2);
-        const dx = Math.abs(m.p2.x - m.p1.x);
-        const dy = Math.abs(m.p2.y - m.p1.y);
-        const dz = Math.abs(m.p2.z - m.p1.z);
-
-        [m.p1, m.p2].forEach((pt) => {
-          const dot = new THREE.Mesh(
-            new THREE.SphereGeometry(0.05, 12, 12),
-            new THREE.MeshBasicMaterial({ color: 0x10b981 })
-          );
-          dot.position.copy(pt);
-          holder.add(dot);
-        });
-
-        addDimensionLine(
-          holder,
-          m.p1,
-          m.p2,
-          `Đo #${idx + 1}: ${dist.toFixed(3)}m (ΔX:${dx.toFixed(2)} ΔY:${dy.toFixed(2)} ΔZ:${dz.toFixed(2)})`,
-          'label-measure',
-          0x10b981
-        );
-        measuresGroup.add(holder);
-
-        const row = document.createElement('div');
-        row.className = 'item-row';
-        row.innerHTML = `<span><b>#${idx + 1}:</b> ${dist.toFixed(3)}m (${Math.round(dist * 100)}cm)</span>`;
-        const delBtn = document.createElement('button');
-        delBtn.className = 'danger';
-        delBtn.textContent = 'Xóa';
-        delBtn.onclick = () => {
-          state.measures.splice(idx, 1);
-          renderMeasures();
-        };
-        row.appendChild(delBtn);
-        listEl.appendChild(row);
-      });
-    }
-
-    // ================= GÓC NHÌN NHANH (MẶT BẰNG 2D / PHỐI CẢNH 3D) =================
-    document.getElementById('pillTopView').addEventListener('click', () => {
-      const { w, d, h } = state.room;
-      camera.position.set(w / 2, Math.max(w, d) * 1.45, d / 2 + 0.01);
-      controls.target.set(w / 2, 0, d / 2);
-      controls.update();
-      setStatus('Đang xem góc nhìn Mặt Bằng 2D từ trên xuống.');
-    });
-
-    document.getElementById('pillIsoView').addEventListener('click', () => {
-      const { w, d, h } = state.room;
-      camera.position.set(w * 1.35, h * 1.9, d * 1.45);
-      controls.target.set(w / 2, h * 0.35, d / 2);
-      controls.update();
-      setStatus('Đang xem góc nhìn Phối Cảnh 3D.');
-    });
-
-    // ================= HỆ THỐNG ĐO BẮT ĐIỂM 3D (TOUCH + MOUSE) =================
-    function collectSnapCandidates() {
-      const candidates = [];
-      const addBoxPoints = (minX, maxX, minY, maxY, minZ, maxZ) => {
-        const corners = [];
-        for (const x of [minX, maxX]) {
-          for (const y of [minY, maxY]) {
-            for (const z of [minZ, maxZ]) {
-              const v = new THREE.Vector3(x, y, z);
-              corners.push(v);
-              candidates.push({ point: v, type: 'vertex', priority: 1 });
-            }
-          }
-        }
-        for (let i = 0; i < corners.length; i++) {
-          for (let j = i + 1; j < corners.length; j++) {
-            const diff = (corners[i].x !== corners[j].x ? 1 : 0) + (corners[i].y !== corners[j].y ? 1 : 0) + (corners[i].z !== corners[j].z ? 1 : 0);
-            if (diff === 1) {
-              candidates.push({
-                point: new THREE.Vector3().addVectors(corners[i], corners[j]).multiplyScalar(0.5),
-                type: 'midpoint',
-                priority: 2
-              });
-            }
-          }
-        }
-      };
-
-      addBoxPoints(0, state.room.w, 0, state.room.h, 0, state.room.d);
-      state.items.forEach((it) => {
-        addBoxPoints(it.x - it.w / 2, it.x + it.w / 2, 0, it.h, it.z - it.d / 2, it.z + it.d / 2);
-      });
-      return candidates;
-    }
-
-    const raycaster = new THREE.Raycaster();
-    const pointerNDC = new THREE.Vector2();
-    const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-
-    function projectToScreen(vec3) {
-      const v = vec3.clone().project(camera);
-      const rect = renderer.domElement.getBoundingClientRect();
-      return { x: ((v.x + 1) * 0.5) * rect.width, y: ((-v.y + 1) * 0.5) * rect.height, inFront: v.z < 1 };
-    }
-
-    function updateSnap(clientX, clientY, isTouch = false) {
-      const rect = renderer.domElement.getBoundingClientRect();
-      const px = clientX - rect.left;
-      const py = clientY - rect.top;
-
-      pointerNDC.x = (px / rect.width) * 2 - 1;
-      pointerNDC.y = -(py / rect.height) * 2 + 1;
-
-      // Ngưỡng bắt điểm lớn hơn trên màn hình cảm ứng iPad/điện thoại (28px vs 18px)
-      const thresholdPx = isTouch ? 28 : 18;
-      let best = null;
-      let bestScore = Infinity;
-
-      for (const c of collectSnapCandidates()) {
-        const scr = projectToScreen(c.point);
-        if (!scr.inFront) continue;
-        const distPx = Math.hypot(scr.x - px, scr.y - py);
-        if (distPx <= thresholdPx) {
-          const score = distPx + (c.priority - 1) * 4;
-          if (score < bestScore) {
-            bestScore = score;
-            best = c;
-          }
-        }
-      }
-
-      if (!best) {
-        raycaster.setFromCamera(pointerNDC, camera);
-        const hit = new THREE.Vector3();
-        if (raycaster.ray.intersectPlane(floorPlane, hit)) {
-          hit.x = Math.round(hit.x * 10) / 10;
-          hit.z = Math.round(hit.z * 10) / 10;
-          hit.y = 0;
-          best = { point: hit, type: 'grid', priority: 3 };
-        }
-      }
-
-      state.currentSnap = best;
-      if (best) {
-        snapMarker.visible = true;
-        snapMarker.position.copy(best.point);
-        if (best.type === 'vertex') {
-          snapMarker.material.color.setHex(0xef4444);
-          snapBadge.textContent = `Bắt: GÓC ĐỈNH (${best.point.x.toFixed(2)}, ${best.point.y.toFixed(2)}, ${best.point.z.toFixed(2)})`;
-        } else if (best.type === 'midpoint') {
-          snapMarker.material.color.setHex(0xfacc15);
-          snapBadge.textContent = `Bắt: TRUNG ĐIỂM (${best.point.x.toFixed(2)}, ${best.point.y.toFixed(2)}, ${best.point.z.toFixed(2)})`;
-        } else {
-          snapMarker.material.color.setHex(0x38bdf8);
-          snapBadge.textContent = `Bắt: LƯỚI SÀN (${best.point.x.toFixed(2)}, 0.00, ${best.point.z.toFixed(2)})`;
-        }
-
-        if (state.pendingStart) {
-          previewLine.visible = true;
-          previewLine.geometry.setFromPoints([state.pendingStart, best.point]);
-          previewLine.computeLineDistances();
-          const d = state.pendingStart.distanceTo(best.point);
-          previewLabel.visible = true;
-          previewDiv.textContent = `${d.toFixed(3)}m (${Math.round(d * 100)}cm)`;
-          previewLabel.position.lerpVectors(state.pendingStart, best.point, 0.5);
-        }
-      }
-    }
-
-    function cancelPendingMeasure() {
-      state.pendingStart = null;
-      previewLine.visible = false;
-      previewLabel.visible = false;
-    }
-
-    let downPos = { x: 0, y: 0 };
-    renderer.domElement.addEventListener('pointermove', (e) => {
-      if (state.measureMode) updateSnap(e.clientX, e.clientY, e.pointerType === 'touch');
-    });
-    renderer.domElement.addEventListener('pointerdown', (e) => {
-      downPos = { x: e.clientX, y: e.clientY };
-      if (state.measureMode && e.pointerType === 'touch') {
-        updateSnap(e.clientX, e.clientY, true);
-      }
-    });
-    renderer.domElement.addEventListener('pointerup', (e) => {
-      if (!state.measureMode) return;
-      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 8) return;
-
-      updateSnap(e.clientX, e.clientY, e.pointerType === 'touch');
-      if (!state.currentSnap) return;
-
-      const pt = state.currentSnap.point.clone();
-      if (!state.pendingStart) {
-        state.pendingStart = pt;
-        setStatus(`Đã chọn điểm đầu (${pt.x.toFixed(2)}, ${pt.y.toFixed(2)}, ${pt.z.toFixed(2)}). Chạm điểm thứ 2 để đo.`);
-      } else {
-        const dist = state.pendingStart.distanceTo(pt);
-        if (dist > 0.001) {
-          state.measures.push({ p1: state.pendingStart.clone(), p2: pt, dist });
-          renderMeasures();
-          setStatus(`Đã đo: ${dist.toFixed(3)}m (${Math.round(dist * 100)}cm).`);
-        }
-        cancelPendingMeasure();
-      }
-    });
-
-    function toggleMeasureMode() {
-      state.measureMode = !state.measureMode;
-      const btn = document.getElementById('btnToggleMeasure');
-      const pill = document.getElementById('pillMeasure');
-      if (state.measureMode) {
-        btn.classList.add('active-tool');
-        btn.textContent = '📏 Đang bật đo (Tắt)';
-        pill.classList.add('active');
-        snapBadge.textContent = 'ĐO BẮT ĐIỂM: Chạm điểm 1';
-        setStatus('Chạm hoặc di chuyển vào góc/cạnh trong 3D để bắt điểm đo.');
-      } else {
-        btn.classList.remove('active-tool');
-        btn.textContent = '📏 Bật đo bắt điểm';
-        pill.classList.remove('active');
-        snapMarker.visible = false;
-        cancelPendingMeasure();
-        snapBadge.textContent = 'Chế độ: Xem 3D tự do';
-      }
-    }
-
-    document.getElementById('btnToggleMeasure').addEventListener('click', toggleMeasureMode);
-    document.getElementById('pillMeasure').addEventListener('click', toggleMeasureMode);
-    document.getElementById('btnClearMeasures').addEventListener('click', () => {
-      state.measures = [];
-      cancelPendingMeasure();
-      renderMeasures();
-      setStatus('Đã xóa toàn bộ đường đo.');
-    });
-
-    // ================= CAMERA LIVE SCANNER (IPAD / ĐIỆN THOẠI) =================
-    const cameraModal = document.getElementById('camera-modal');
-    const cameraVideo = document.getElementById('camera-video');
-    let mediaStream = null;
-    let facingMode = 'environment'; // Ưu tiên camera sau
-
-    async function startLiveCamera() {
-      try {
-        if (mediaStream) mediaStream.getTracks().forEach((t) => t.stop());
-        mediaStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 } },
-          audio: false
-        });
-        cameraVideo.srcObject = mediaStream;
-        cameraModal.classList.add('open');
-      } catch (err) {
-        setStatus(`Không mở được camera trực tiếp (${err.message}). Hãy dùng nút "Chọn ảnh có sẵn" hoặc mở web qua HTTPS.`);
-      }
-    }
-
-    function stopLiveCamera() {
-      if (mediaStream) {
-        mediaStream.getTracks().forEach((t) => t.stop());
-        mediaStream = null;
-      }
-      cameraModal.classList.remove('open');
-    }
-
-    document.getElementById('btnOpenCamera').addEventListener('click', startLiveCamera);
-    document.getElementById('pillCam').addEventListener('click', startLiveCamera);
-    document.getElementById('btnCloseCamera').addEventListener('click', stopLiveCamera);
-    document.getElementById('btnSwitchCam').addEventListener('click', () => {
-      facingMode = facingMode === 'environment' ? 'user' : 'environment';
-      startLiveCamera();
-    });
-
-    document.getElementById('btnCaptureAnalyze').addEventListener('click', async () => {
-      if (!cameraVideo.videoWidth) return;
-      const canvas = document.createElement('canvas');
-      canvas.width = cameraVideo.videoWidth;
-      canvas.height = cameraVideo.videoHeight;
-      canvas.getContext('2d').drawImage(cameraVideo, 0, 0);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
-      const base64 = dataUrl.split(',')[1];
-      stopLiveCamera();
-      await analyzeImageWithClaude(base64, 'image/jpeg');
-    });
-
-    // ================= QUÉT AR THỰC TẾ QUA WEBXR (IPAD / ANDROID) =================
-    let xrSession = null;
-    let xrHitTestSource = null;
-    let xrReticle = null;
-    let arPoints = [];
-    let arMarkers = [];
-
-    const arOverlay = document.getElementById('ar-overlay');
-    const arPointsInfo = document.getElementById('ar-points-info');
-
-    async function startARScan() {
-      if (!navigator.xr) {
-        setStatus('Trình duyệt hiện tại chưa bật WebXR AR. Hãy dùng nút "Mở Camera Quét" để chụp ảnh và dựng 3D bằng Claude AI.');
-        return;
-      }
-      const supported = await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
-      if (!supported) {
-        setStatus('Thiết bị/trình duyệt chưa hỗ trợ WebXR AR (trên iPad/iPhone có thể dùng app WebXR Viewer hoặc dùng "Mở Camera Quét").');
-        return;
-      }
-
-      try {
-        xrSession = await navigator.xr.requestSession('immersive-ar', {
-          requiredFeatures: ['hit-test'],
-          optionalFeatures: ['dom-overlay'],
-          domOverlay: { root: arOverlay }
-        });
-
-        renderer.xr.setReferenceSpaceType('local');
-        await renderer.xr.setSession(xrSession);
-
-        const viewerSpace = await xrSession.requestReferenceSpace('viewer');
-        xrHitTestSource = await xrSession.requestHitTestSource({ space: viewerSpace });
-
-        // Tạo vòng tâm ngắm AR trên sàn
-        xrReticle = new THREE.Mesh(
-          new THREE.RingGeometry(0.08, 0.11, 32).rotateX(-Math.PI / 2),
-          new THREE.MeshBasicMaterial({ color: 0x10b981 })
-        );
-        xrReticle.matrixAutoUpdate = false;
-        xrReticle.visible = false;
-        scene.add(xrReticle);
-
-        // Ẩn mô hình cũ tạm thời khi đang quét AR
-        spaceGroup.visible = false;
-        itemsGroup.visible = false;
-        grid.visible = false;
-        scene.background = null;
-
-        arPoints = [];
-        arMarkers.forEach((m) => scene.remove(m));
-        arMarkers = [];
-        arPointsInfo.textContent = 'Đã chấm: 0 điểm';
-        arOverlay.classList.add('active');
-
-        xrSession.addEventListener('end', cleanupAR);
-      } catch (err) {
-        setStatus(`Không khởi động được AR: ${err.message}`);
-      }
-    }
-
-    function cleanupAR() {
-      arOverlay.classList.remove('active');
-      if (xrReticle) { scene.remove(xrReticle); xrReticle = null; }
-      arMarkers.forEach((m) => scene.remove(m));
-      arMarkers = [];
-      xrHitTestSource = null;
-      xrSession = null;
-      spaceGroup.visible = true;
-      itemsGroup.visible = true;
-      grid.visible = true;
-      scene.background = new THREE.Color(0x0b1120);
-    }
-
-    document.getElementById('btnStartAR').addEventListener('click', startARScan);
-    document.getElementById('btnExitAR').addEventListener('click', () => { if (xrSession) xrSession.end(); });
-
-    document.getElementById('btnARAddPoint').addEventListener('click', () => {
-      if (!xrReticle || !xrReticle.visible) return;
-      const pos = new THREE.Vector3().setFromMatrixPosition(xrReticle.matrix);
-      arPoints.push(pos.clone());
-
-      const pin = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.03, 0.03, 0.25, 16),
-        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
-      );
-      pin.position.set(pos.x, pos.y + 0.125, pos.z);
-      scene.add(pin);
-      arMarkers.push(pin);
-
-      let info = `Đã chấm: ${arPoints.length} điểm`;
-      if (arPoints.length >= 2) {
-        const lastDist = arPoints[arPoints.length - 1].distanceTo(arPoints[arPoints.length - 2]);
-        info += ` • Cạnh vừa đo: ${lastDist.toFixed(2)}m`;
-      }
-      arPointsInfo.textContent = info;
-    });
-
-    document.getElementById('btnARFinish').addEventListener('click', async () => {
-      if (arPoints.length >= 2) {
-        // Tính kích thước bao (bounding box) từ các điểm AR đã chấm
-        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-        arPoints.forEach((p) => {
-          minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-          minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
-        });
-        const w = Math.max(0.5, Number((maxX - minX).toFixed(2)));
-        const d = Math.max(0.5, Number((maxZ - minZ).toFixed(2)));
-        const h = parseFloat(document.getElementById('roomH').value) || 2.8;
-        buildRoom(w, d, h);
-        setStatus(`Đã dựng mô hình 3D từ dữ liệu quét AR: ${w}m × ${d}m × ${h}m.`);
-      }
-      if (xrSession) await xrSession.end();
-    });
-
-    // ================= CLAUDE VISION API =================
-    function fileToBase64(file) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve({ base64: reader.result.split(',')[1], mediaType: file.type || 'image/jpeg' });
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-    }
-
-    async function analyzeImageWithClaude(base64, mediaType) {
-      const apiKey = apiKeyInput.value.trim();
-      const extraNote = document.getElementById('extraNote').value.trim();
-      if (!apiKey) {
-        setStatus('Vui lòng nhập Claude API Key ở tab "Quét Cam/AR" để phân tích ảnh.');
-        return;
-      }
-
-      setStatus('Claude AI đang đo đạc tỷ lệ không gian và dựng mô hình 3D...');
-      try {
-        const prompt = `Bạn là kỹ sư khảo sát hiện trạng kiến trúc. Hãy phân tích ảnh chụp không gian này và ước lượng kích thước thực tế (đơn vị mét) của phòng và các vật thể/đồ nội thất chính.
-Ghi chú vật chuẩn tham chiếu: ${extraNote || 'Không có'}.
-Chỉ trả về JSON hợp lệ theo đúng cấu trúc:
-{
-  "room": { "width": 4.5, "depth": 3.8, "height": 2.7 },
-  "items": [
-    { "name": "Tên vật thể", "width": 1.2, "depth": 0.6, "height": 0.8, "x": 1.0, "z": 0.5 }
-  ]
-}`;
-
-        const res = await fetch('https://api.anthropic.com/v1/messages', {
-          method: 'POST',
-          headers: {
-            'x-api-key': apiKey,
-            'anthropic-version': '2023-06-01',
-            'content-type': 'application/json',
-            'anthropic-dangerous-direct-browser-access': 'true'
-          },
-          body: JSON.stringify({
-            model: 'claude-sonnet-4-5',
-            max_tokens: 1200,
-            messages: [{
-              role: 'user',
-              content: [
-                { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } },
-                { type: 'text', text: prompt }
-              ]
-            }]
-          })
-        });
-
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error?.message || 'Lỗi kết nối Claude API');
-
-        const jsonMatch = (data.content?.[0]?.text || '').match(/\{[\s\S]*\}/);
-        if (!jsonMatch) throw new Error('Claude không trả về dữ liệu JSON hợp lệ.');
-
-        const parsed = JSON.parse(jsonMatch[0]);
-        const rw = Number(parsed.room?.width) || 5.0;
-        const rd = Number(parsed.room?.depth) || 4.0;
-        const rh = Number(parsed.room?.height) || 2.8;
-
-        buildRoom(rw, rd, rh);
-        state.items = (parsed.items || []).map((it, idx) => ({
-          name: it.name || `Vật thể ${idx + 1}`,
-          w: Number(it.width) || 0.8,
-          d: Number(it.depth) || 0.5,
-          h: Number(it.height) || 0.8,
-          x: typeof it.x === 'number' ? it.x : 0.8 + idx * 0.5,
-          z: typeof it.z === 'number' ? it.z : 0.6
-        }));
-        renderItems();
-        setStatus(`Hoàn tất! Đã dựng phòng ${rw}m × ${rd}m × ${rh}m cùng ${state.items.length} vật thể.`);
-      } catch (err) {
-        setStatus(`Lỗi: ${err.message}`);
-      }
-    }
-
-    document.getElementById('btnAnalyzeUpload').addEventListener('click', async () => {
-      const file = document.getElementById('imgInput').files[0];
-      if (!file) {
-        setStatus('Vui lòng chọn ảnh hoặc bấm "Mở Camera Quét" để chụp trực tiếp.');
-        return;
-      }
-      const { base64, mediaType } = await fileToBase64(file);
-      await analyzeImageWithClaude(base64, mediaType);
-    });
-
-    // ================= CẬP NHẬT PHÒNG & THÊM VẬT THỂ THỦ CÔNG =================
-    document.getElementById('btnUpdateRoom').addEventListener('click', () => {
-      const w = parseFloat(document.getElementById('roomW').value) || 5;
-      const d = parseFloat(document.getElementById('roomD').value) || 4;
-      const h = parseFloat(document.getElementById('roomH').value) || 2.8;
-      buildRoom(w, d, h);
-      setStatus(`Đã cập nhật kích thước phòng: ${w}m × ${d}m × ${h}m.`);
-    });
-
-    document.getElementById('btnAddItem').addEventListener('click', () => {
-      const name = document.getElementById('itemName').value.trim() || 'Vật thể';
-      const w = parseFloat(document.getElementById('itemW').value) || 1;
-      const d = parseFloat(document.getElementById('itemD').value) || 0.6;
-      const h = parseFloat(document.getElementById('itemH').value) || 1;
-      const x = parseFloat(document.getElementById('itemX').value);
-      const z = parseFloat(document.getElementById('itemZ').value);
-
-      state.items.push({
-        name, w, d, h,
-        x: Number.isFinite(x) ? x : w / 2 + 0.2,
-        z: Number.isFinite(z) ? z : d / 2 + 0.2
-      });
-      renderItems();
-      setStatus(`Đã thêm "${name}" (${w}m × ${d}m × ${h}m).`);
-    });
-
-    // ================= XUẤT AUTOCAD (.DXF) & PDF MẶT BẰNG =================
-    function stripAccents(str) {
-      return str.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
-    }
-
-    document.getElementById('btnExportDXF').addEventListener('click', () => {
-      const { w, d, h } = state.room;
-      const lines = [
-        '0', 'SECTION', '2', 'HEADER', '9', '$INSUNITS', '70', '6', '0', 'ENDSEC',
-        '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '70', '4',
-        '0', 'LAYER', '2', 'WALLS', '70', '0', '62', '7', '6', 'CONTINUOUS',
-        '0', 'LAYER', '2', 'FURNITURE', '70', '0', '62', '2', '6', 'CONTINUOUS',
-        '0', 'LAYER', '2', 'DIMENSIONS', '70', '0', '62', '4', '6', 'CONTINUOUS',
-        '0', 'LAYER', '2', 'TEXT', '70', '0', '62', '3', '6', 'CONTINUOUS',
-        '0', 'ENDTAB', '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES'
-      ];
-
-      const addLine = (layer, x1, y1, x2, y2) => {
-        lines.push('0', 'LINE', '8', layer, '10', x1.toFixed(4), '20', y1.toFixed(4), '30', '0.0', '11', x2.toFixed(4), '21', y2.toFixed(4), '31', '0.0');
-      };
-      const addRect = (layer, x1, y1, x2, y2) => {
-        addLine(layer, x1, y1, x2, y1); addLine(layer, x2, y1, x2, y2);
-        addLine(layer, x2, y2, x1, y2); addLine(layer, x1, y2, x1, y1);
-      };
-      const addText = (layer, x, y, height, text) => {
-        lines.push('0', 'TEXT', '8', layer, '10', x.toFixed(4), '20', y.toFixed(4), '30', '0.0', '40', height.toFixed(3), '1', stripAccents(text));
-      };
-
-      const wallThick = 0.2;
-      addRect('WALLS', 0, 0, w, -d);
-      addRect('WALLS', -wallThick, wallThick, w + wallThick, -d - wallThick);
-
-      addLine('DIMENSIONS', 0, 0.55, w, 0.55);
-      addLine('DIMENSIONS', 0, 0.25, 0, 0.75);
-      addLine('DIMENSIONS', w, 0.25, w, 0.75);
-      addText('TEXT', w / 2 - 0.35, 0.65, 0.16, `DAI = ${w.toFixed(2)}m`);
-
-      addLine('DIMENSIONS', w + 0.55, 0, w + 0.55, -d);
-      addLine('DIMENSIONS', w + 0.25, 0, w + 0.75, 0);
-      addLine('DIMENSIONS', w + 0.25, -d, w + 0.75, -d);
-      addText('TEXT', w + 0.65, -d / 2, 0.16, `RONG = ${d.toFixed(2)}m`);
-      addText('TEXT', 0, -d - 0.65, 0.18, `MAT BANG HIEN TRANG (${w.toFixed(2)}m x ${d.toFixed(2)}m x CAO ${h.toFixed(2)}m)`);
-
-      state.items.forEach((it) => {
-        const x1 = it.x - it.w / 2, x2 = it.x + it.w / 2;
-        const y1 = -(it.z - it.d / 2), y2 = -(it.z + it.d / 2);
-        addRect('FURNITURE', x1, y1, x2, y2);
-        addText('TEXT', x1 + 0.05, (y1 + y2) / 2, 0.11, `${it.name} (${it.w.toFixed(2)}x${it.d.toFixed(2)}m)`);
-      });
-
-      state.measures.forEach((m, idx) => {
-        addLine('DIMENSIONS', m.p1.x, -m.p1.z, m.p2.x, -m.p2.z);
-        addText('TEXT', (m.p1.x + m.p2.x) / 2, -(m.p1.z + m.p2.z) / 2 + 0.08, 0.11, `#${idx + 1}: ${m.dist.toFixed(2)}m`);
-      });
-
-      lines.push('0', 'ENDSEC', '0', 'EOF');
-      const blob = new Blob([lines.join('\r\n')], { type: 'application/dxf' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `mat-bang-hien-trang-${w}x${d}m.dxf`;
-      a.click();
-      URL.revokeObjectURL(url);
-      setStatus('Đã xuất file AutoCAD (.DXF) chuẩn hệ mét.');
-    });
-
-    document.getElementById('btnExportPDF').addEventListener('click', () => {
-      const { jsPDF } = window.jspdf;
-      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-      const { w, d, h } = state.room;
-
-      doc.setDrawColor(30, 41, 59);
-      doc.setLineWidth(0.6);
-      doc.rect(8, 8, 281, 194);
-      doc.setLineWidth(0.2);
-      doc.rect(10, 10, 277, 190);
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(14);
-      doc.text('BAN VE MAT BANG HIEN TRANG & KICH THUOC (2D PLAN)', 16, 20);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9.5);
-      doc.text(`Phong: Dai ${w.toFixed(2)}m x Rong ${d.toFixed(2)}m x Cao tran ${h.toFixed(2)}m | Dien tich san: ${(w * d).toFixed(2)} m2`, 16, 26);
-
-      const areaX = 32, areaY = 48, areaW = 145, areaH = 115;
-      const scale = Math.min(areaW / w, areaH / d);
-      const drawW = w * scale, drawD = d * scale;
-      const originX = areaX + (areaW - drawW) / 2;
-      const originY = areaY + (areaH - drawD) / 2;
-
-      doc.setDrawColor(15, 23, 42);
-      doc.setLineWidth(0.8);
-      doc.rect(originX, originY, drawW, drawD);
-      doc.setLineWidth(0.3);
-      doc.rect(originX - 2, originY - 2, drawW + 4, drawD + 4);
-
-      doc.setDrawColor(2, 132, 199);
-      doc.setTextColor(2, 132, 199);
-      doc.setFontSize(9);
-
-      const dimTopY = originY - 8;
-      doc.line(originX, dimTopY, originX + drawW, dimTopY);
-      doc.line(originX, dimTopY - 2, originX, dimTopY + 2);
-      doc.line(originX + drawW, dimTopY - 2, originX + drawW, dimTopY + 2);
-      doc.text(`${w.toFixed(2)} m (${Math.round(w * 100)} cm)`, originX + drawW / 2, dimTopY - 2, { align: 'center' });
-
-      const dimRightX = originX + drawW + 8;
-      doc.line(dimRightX, originY, dimRightX, originY + drawD);
-      doc.line(dimRightX - 2, originY, dimRightX + 2, originY);
-      doc.line(dimRightX - 2, originY + drawD, dimRightX + 2, originY + drawD);
-      doc.text(`${d.toFixed(2)} m`, dimRightX + 3, originY + drawD / 2);
-
-      state.items.forEach((it, idx) => {
-        const ix = originX + (it.x - it.w / 2) * scale;
-        const iy = originY + (it.z - it.d / 2) * scale;
-        const iw = it.w * scale, id = it.d * scale;
-
-        doc.setFillColor(254, 243, 199);
-        doc.setDrawColor(217, 119, 6);
-        doc.setLineWidth(0.35);
-        doc.rect(ix, iy, iw, id, 'FD');
-
-        doc.setTextColor(120, 53, 15);
-        doc.setFontSize(7.5);
-        doc.text(`#${idx + 1} ${stripAccents(it.name)}`, ix + iw / 2, iy + id / 2 - 1, { align: 'center' });
-        doc.text(`${it.w.toFixed(2)}x${it.d.toFixed(2)}m`, ix + iw / 2, iy + id / 2 + 2.5, { align: 'center' });
-      });
-
-      doc.setDrawColor(16, 185, 129);
-      doc.setTextColor(6, 95, 70);
-      doc.setFontSize(7.5);
-      state.measures.forEach((m, idx) => {
-        const x1 = originX + m.p1.x * scale, y1 = originY + m.p1.z * scale;
-        const x2 = originX + m.p2.x * scale, y2 = originY + m.p2.z * scale;
-        doc.line(x1, y1, x2, y2);
-        doc.circle(x1, y1, 0.8, 'F');
-        doc.circle(x2, y2, 0.8, 'F');
-        doc.text(`M${idx + 1}: ${m.dist.toFixed(2)}m`, (x1 + x2) / 2, (y1 + y2) / 2 - 1.5);
-      });
-
-      const tableX = 198;
-      let tableY = 38;
-      doc.setTextColor(15, 23, 42);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.text('BANG THONG KE HIEN TRANG', tableX, tableY);
-      tableY += 5;
-
-      doc.setFontSize(8);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`- Chieu dai (X): ${w.toFixed(2)} m`, tableX, tableY); tableY += 4.5;
-      doc.text(`- Chieu rong (Z): ${d.toFixed(2)} m`, tableX, tableY); tableY += 4.5;
-      doc.text(`- Chieu cao tran (Y): ${h.toFixed(2)} m`, tableX, tableY); tableY += 7;
-
-      doc.setFont('helvetica', 'bold');
-      doc.text('1. Vat the / Noi that (R x S x C):', tableX, tableY); tableY += 4.5;
-      doc.setFont('helvetica', 'normal');
-      state.items.forEach((it, idx) => {
-        doc.text(`#${idx + 1} ${stripAccents(it.name)}: ${it.w.toFixed(2)} x ${it.d.toFixed(2)} x ${it.h.toFixed(2)}m`, tableX, tableY);
-        tableY += 4.5;
-      });
-
-      tableY += 3;
-      doc.setFont('helvetica', 'bold');
-      doc.text('2. Cac doan do bat diem 3D:', tableX, tableY); tableY += 4.5;
-      doc.setFont('helvetica', 'normal');
-      if (state.measures.length === 0) {
-        doc.text('(Chua co duong do thu cong)', tableX, tableY);
-      } else {
-        state.measures.forEach((m, idx) => {
-          doc.text(`M${idx + 1}: ${m.dist.toFixed(3)} m (${Math.round(m.dist * 100)} cm)`, tableX, tableY);
-          tableY += 4.5;
-        });
-      }
-
-      doc.setDrawColor(30, 41, 59);
-      doc.rect(198, 172, 85, 24);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.5);
-      doc.text('HO SO KHAO SAT HIEN TRANG 3D', 201, 178);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.text(`Don vi: Met (m) | Ty le: Tu dong A4`, 201, 184);
-      doc.text(`Ngay xuat: ${new Date().toLocaleDateString('vi-VN')}`, 201, 190);
-
-      doc.save(`mat-bang-hien-trang-${w}x${d}m.pdf`);
-      setStatus('Đã xuất bản vẽ PDF mặt bằng A4 kèm bảng thống kê.');
-    });
-
-    // ================= VÒNG LẶP RENDER (HỖ TRỢ CẢ WEBGL THƯỜNG & WEBXR AR) =================
-    function onResize() {
-      if (!container.clientWidth || !container.clientHeight) return;
-      camera.aspect = container.clientWidth / container.clientHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(container.clientWidth, container.clientHeight);
-      labelRenderer.setSize(container.clientWidth, container.clientHeight);
-    }
-    window.addEventListener('resize', onResize);
-
-    buildRoom(5.0, 4.0, 2.8);
-    renderItems();
-
-    renderer.setAnimationLoop((timestamp, frame) => {
-      if (frame && xrHitTestSource && xrReticle) {
-        const refSpace = renderer.xr.getReferenceSpace();
-        const hitTestResults = frame.getHitTestResults(xrHitTestSource);
-        if (hitTestResults.length > 0) {
-          const pose = hitTestResults[0].getPose(refSpace);
-          xrReticle.visible = true;
-          xrReticle.matrix.fromArray(pose.transform.matrix);
-        } else {
-          xrReticle.visible = false;
-        }
-      } else {
-        controls.update();
-      }
-      renderer.render(scene, camera);
-      labelRenderer.render(scene, camera);
-    });
-  </script>
+  <dialog id="photo-dialog">
+    <img id="photoDlgImg" alt="Ảnh hiện trạng" />
+    <label>Ghi chú ảnh</label>
+    <input id="photoDlgNote" type="text" />
+    <div class="grid-3" style="margin-top:8px;">
+      <button id="photoDlgPin" class="secondary">📍 Ghim lại</button>
+      <button id="photoDlgDel" class="danger">Xóa ảnh</button>
+      <button id="photoDlgClose">Xong</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
 </body>
 </html>
