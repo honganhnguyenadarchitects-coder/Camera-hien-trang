@@ -320,3 +320,27 @@ export function validateOpenings(room) {
   });
   return warn;
 }
+
+/**
+ * Góc trong (độ) tại từng đỉnh: 90 = góc vuông, >180 = góc lồi vào trong phòng.
+ */
+export function cornerAngles(pts) {
+  const n = pts.length;
+  const s = signedArea(pts) >= 0 ? 1 : -1;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const p = pts[(i - 1 + n) % n], c = pts[i], q = pts[(i + 1) % n];
+    const ax = c.x - p.x, az = c.z - p.z, bx = q.x - c.x, bz = q.z - c.z;
+    const turn = Math.atan2(ax * bz - az * bx, ax * bx + az * bz);
+    out.push(180 - s * (turn * 180) / Math.PI);
+  }
+  return out;
+}
+
+/** Góc (0..180°) giữa hai đoạn a→b và b→c, dùng khi đang chấm điểm (chưa khép kín). */
+export function angleAt(a, b, c) {
+  const ux = a.x - b.x, uz = a.z - b.z, vx = c.x - b.x, vz = c.z - b.z;
+  const d = Math.hypot(ux, uz) * Math.hypot(vx, vz);
+  if (d < EPS) return 0;
+  return (Math.acos(Math.max(-1, Math.min(1, (ux * vx + uz * vz) / d))) * 180) / Math.PI;
+}

@@ -8,6 +8,7 @@ let dbPromise = null;
 function openDB() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
+    setTimeout(() => reject(new Error('IndexedDB timeout')), 4000);
     const req = indexedDB.open(DB_NAME, 1);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -29,16 +30,28 @@ function tx(mode, fn) {
   }));
 }
 
+// Khi IndexedDB bị chặn (VD trong khung nhúng), dùng bộ nhớ tạm để app vẫn chạy.
+const mem = new Map();
+let memOnly = false;
+async function safe(fn, memFn) {
+  if (!memOnly) {
+    try { return await fn(); } catch { memOnly = true; }
+  }
+  return memFn();
+}
+const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+
 export const db = {
+  get memoryOnly() { return memOnly; },
   async list() {
-    const all = await tx('readonly', (s) => s.getAll());
+    const all = await safe(() => tx('readonly', (s) => s.getAll()), () => [...mem.values()].map(clone));
     return (all || [])
       .map((p) => ({ id: p.id, name: p.name, updatedAt: p.updatedAt, rooms: p.rooms?.length || 0 }))
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   },
-  get: (id) => tx('readonly', (s) => s.get(id)),
-  put: (project) => tx('readwrite', (s) => s.put(project)),
-  remove: (id) => tx('readwrite', (s) => s.delete(id))
+  get: (id) => safe(() => tx('readonly', (s) => s.get(id)), () => clone(mem.get(id))),
+  put: (project) => safe(() => tx('readwrite', (s) => s.put(project)), () => { mem.set(project.id, clone(project)); }),
+  remove: (id) => safe(() => tx('readwrite', (s) => s.delete(id)), () => { mem.delete(id); })
 };
 
 export function uid(prefix = 'id') {

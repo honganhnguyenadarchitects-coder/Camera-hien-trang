@@ -1,5 +1,5 @@
 // Service worker: chạy offline tại công trường (cache vỏ app + thư viện CDN sau lần mở đầu).
-const VERSION = 'cht-v2.0.0';
+const VERSION = 'cht-v2.1.0';
 const SHELL = [
   './',
   'index.html',
@@ -10,6 +10,9 @@ const SHELL = [
   'js/claude.js',
   'js/export-dxf.js',
   'js/export-pdf.js',
+  'js/materials.js',
+  'js/plan2d.js',
+  'js/platform.js',
   'fonts/Roboto-Regular.ttf',
   'fonts/Roboto-Bold.ttf',
   'manifest.webmanifest',

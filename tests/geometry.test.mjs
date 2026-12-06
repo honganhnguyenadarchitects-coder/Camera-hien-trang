@@ -114,3 +114,14 @@ test('sửa tường phòng chữ L vẫn giữ vuông góc', () => {
     for (let j = 0; j < 6; j++) { const a = E[j], b = E[(j + 1) % 6]; close(Math.abs(a.ux * b.ux + a.uz * b.uz), 0, 1e-9); }
   }
 });
+
+test('góc trong tại các góc tường (vuông, lồi, xiên)', async () => {
+  const { cornerAngles, angleAt } = await import('../js/geometry.js');
+  for (const pts of [rectPolygon(5, 4), rectPolygon(5, 4).reverse()]) cornerAngles(pts).forEach((a) => close(a, 90, 1e-9));
+  const L = polygonFromWalls([{ length: 6 }, { length: 4 }, { length: 3 }, { length: 2, turn: -90 }, { length: 3 }, { length: 2 }]).points;
+  const angs = cornerAngles(L).map((a) => Math.round(a));
+  assert.equal(angs.filter((a) => a === 270).length, 1);
+  assert.equal(angs.filter((a) => a === 90).length, 5);
+  close(angs.reduce((s, a) => s + a, 0), (6 - 2) * 180);
+  close(angleAt({ x: 1, z: 0 }, { x: 0, z: 0 }, { x: 1, z: 1 }), 45, 1e-9);
+});

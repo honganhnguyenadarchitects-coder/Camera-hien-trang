@@ -74,3 +74,11 @@ fonts/                Roboto (Apache 2.0), đã lọc bảng chữ Latin + tiế
 ```
 
 Thư viện: [three.js](https://threejs.org/) 0.169.0, [jsPDF](https://github.com/parallax/jsPDF) 2.5.1 (qua CDN, được cache offline).
+
+## v2.1 – Chạy trong Claude + tính năng như app khảo sát
+- Góc ° tại từng góc tường, chiều dài mm từng tường (3D, 2D và AR).
+- Nút **2D ⇄ 3D** chạm một lần; mặt bằng 2D kiểu bản vẽ xanh hoặc **CAD nền tối**; chạm tường trên 2D để nhập chiều dài.
+- Chọn **vật liệu sàn** (gỗ, gạch 600/800, marble, xi măng) và màu tường.
+- **Đi dạo 3D** trong phòng (kéo để nhìn, nút mũi tên/WASD để đi, đi qua cửa đi).
+- AR Android: nhãn mm/góc nổi trên hình camera + mặt bằng nhỏ hiện dần.
+- Chạy như trang Artifact trong Claude: camera iPad qua ô chụp ảnh của hệ thống, AI dùng tài khoản Claude (không cần API key), dự án lưu theo tài khoản, DXF/GLB tải về dạng .zip.

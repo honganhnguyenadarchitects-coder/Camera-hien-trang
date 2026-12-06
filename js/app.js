@@ -3,10 +3,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import {
   edges, offsetPolygon, centroid, bbox, quantities, orthogonalize, normalizePolygon, polygonFromWalls,
-  setEdgeLength, rectPolygon, validateOpenings, area
+  setEdgeLength, rectPolygon, validateOpenings, area, cornerAngles, angleAt, pointInPolygon
 } from './geometry.js';
 import { db, uid, newRoom, newProject, migrateProject, settings } from './store.js';
-import { MODELS, analyzeRoomImages } from './claude.js';
+import { MODELS, analyzeRoomImages, analyzeWithSampler } from './claude.js';
+import { FLOORS, WALL_COLORS, floorCanvas, floorInfo } from './materials.js';
+import { createPlan2D } from './plan2d.js';
+import { inClaude, saveFile, ask, confirmBox, claudeSampler, cloudStore } from './platform.js';
 import { buildDXF, dxfFileName } from './export-dxf.js';
 import { buildPDF } from './export-pdf.js';
 
@@ -20,12 +23,9 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const num = (el, def) => { const v = parseFloat($(el).value); return Number.isFinite(v) ? v : def; };
 const slug = (s) => String(s || 'du-an').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'du-an';
 
-function download(blob, name) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+async function download(data, name, okMsg) {
+  const r = await saveFile(name, data);
+  setStatus(r.ok ? `${okMsg || 'Đã lưu file'}: ${r.name}` : r.msg);
 }
 
 // ======================= TRẠNG THÁI =======================
@@ -41,6 +41,9 @@ const state = {
   pinPhotoId: null,
   mesh: null
 };
+// Đi dạo 3D (góc nhìn người đứng trong phòng)
+const walk = { on: false, yaw: 0, pitch: 0, keys: new Set(), pad: { f: 0, s: 0 }, saved: null, last: 0 };
+let sampler = null; // Claude trong trang (không cần API key)
 const room = () => project.rooms.find((r) => r.id === project.activeRoomId) || project.rooms[0];
 
 const snapshotReplacer = (k, v) => (k === 'dataUrl' || k === 'thumb' ? undefined : v);
@@ -71,7 +74,16 @@ function saveSoon() {
   saveTimer = setTimeout(async () => {
     try { await db.put(project); settings.set('lastProject', project.id); }
     catch (e) { setStatus(`Không lưu được vào thiết bị: ${e.message}`); }
+    saveCloudSoon();
   }, 500);
+}
+let cloudTimer = null;
+function saveCloudSoon() {
+  clearTimeout(cloudTimer);
+  const p = project;
+  cloudTimer = setTimeout(() => {
+    cloudStore().then((c) => c?.put(p)).catch((e) => console.warn('cloud save', e));
+  }, 1500);
 }
 
 // ======================= TABS / SHEET =======================
@@ -111,6 +123,26 @@ container.appendChild(labelRenderer.domElement);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
+
+// Mặt bằng 2D (chạm 1 lần để chuyển 2D ⇄ 3D)
+const plan2d = createPlan2D(container, {
+  getProject: () => project,
+  onSelectRoom: (id) => { project.activeRoomId = id; saveSoon(); renderAll(); setStatus(`Đang chọn: ${room().name}`); },
+  onWallTap: (roomId, i) => editWallLength(i),
+  onStatus: setStatus
+});
+window.__planWallScreen = (i) => plan2d.wallScreen(i);
+async function editWallLength(i) {
+  const r = room();
+  const e = edges(r.points)[i];
+  if (!e) return;
+  const v = await ask(`Chiều dài T${i + 1} (mm), đo bằng thước laser:`, String(Math.round(e.len * 1000)));
+  if (v === null) return;
+  let mm = parseFloat(String(v).replace(',', '.'));
+  if (!(mm > 0)) { setStatus('Chiều dài không hợp lệ.'); return; }
+  if (mm < 50) mm *= 1000; // nhập theo mét
+  mutate(() => { r.points = setEdgeLength(r.points, i, mm / 1000); }, `Đã đặt T${i + 1} = ${Math.round(mm)} mm.`);
+}
 
 scene.add(new THREE.AmbientLight(0xffffff, 0.85));
 const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
@@ -200,6 +232,22 @@ function wallGeometry(e, h, ops) {
   return g;
 }
 
+const texCache = new Map();
+function floorTexture(key) {
+  if (!key || key === 'none') return null;
+  if (texCache.has(key)) return texCache.get(key);
+  const c = floorCanvas(key);
+  if (!c) return null;
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  const sz = floorInfo(key).size;
+  t.repeat.set(1 / sz, 1 / sz);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  texCache.set(key, t);
+  return t;
+}
+
 function buildRoomObject(r, active) {
   const g = new THREE.Group();
   g.position.set(r.ox, 0, r.oz);
@@ -212,17 +260,26 @@ function buildRoomObject(r, active) {
 
   // Sàn
   const fs = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x, -p.z)));
+  const tex = floorTexture(r.floorMat);
   const floor = new THREE.Mesh(new THREE.ShapeGeometry(fs), new THREE.MeshStandardMaterial({
-    color: active ? 0x1e3a5f : 0x1e293b, roughness: 0.9, side: THREE.DoubleSide
+    color: tex ? 0xffffff : (active ? 0x1e3a5f : 0x1e293b), map: tex, roughness: 0.85, side: THREE.DoubleSide
   }));
   floor.rotation.x = -Math.PI / 2;
   floor.userData = { kind: 'floor', roomId: r.id };
   g.add(floor);
 
   // Tường
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: active ? 0x94a3b8 : 0x64748b, transparent: true, opacity: active ? 0.32 : 0.16, side: THREE.DoubleSide, depthWrite: false
-  });
+  const solid = walk.on;
+  const wallMat = solid
+    ? new THREE.MeshStandardMaterial({ color: new THREE.Color(r.wallColor || '#f1f5f9'), emissive: new THREE.Color(r.wallColor || '#f1f5f9').multiplyScalar(0.35), roughness: 0.95, side: THREE.DoubleSide })
+    : new THREE.MeshStandardMaterial({
+      color: r.wallColor ? new THREE.Color(r.wallColor) : (active ? 0x94a3b8 : 0x64748b), transparent: true, opacity: active ? 0.32 : 0.16, side: THREE.DoubleSide, depthWrite: false
+    });
+  if (solid) {
+    const ceil = new THREE.Mesh(new THREE.ShapeGeometry(fs), new THREE.MeshStandardMaterial({ color: 0xf8fafc, side: THREE.DoubleSide }));
+    ceil.rotation.x = -Math.PI / 2; ceil.position.y = h;
+    g.add(ceil);
+  }
   E.forEach((e, i) => {
     const ops = (r.openings || []).filter((o) => o.wall === i);
     const wm = new THREE.Mesh(wallGeometry(e, h, ops), wallMat);
@@ -257,7 +314,16 @@ function buildRoomObject(r, active) {
   if (active) {
     E.forEach((e, i) => {
       const m = new THREE.Vector3((e.a.x + e.b.x) / 2 + e.nx * (t + 0.3), 0.05, (e.a.z + e.b.z) / 2 + e.nz * (t + 0.3));
-      label(g, m, `T${i + 1}: ${Math.round(e.len * 1000)}`, 'label-3d');
+      label(g, m, `T${i + 1}: ${Math.round(e.len * 1000)}mm`, 'label-3d');
+    });
+    // Góc tại từng đỉnh (như app khảo sát: 90.0°, 138.9°...)
+    const angs = cornerAngles(pts);
+    pts.forEach((p, i) => {
+      const prev = E[(i - 1 + pts.length) % pts.length], cur = E[i];
+      let bx = -prev.nx - cur.nx, bz = -prev.nz - cur.nz;
+      const bl = Math.hypot(bx, bz) || 1;
+      const k = angs[i] > 180 ? -0.35 : 0.35;
+      label(g, new THREE.Vector3(p.x + (bx / bl) * k, 0.05, p.z + (bz / bl) * k), `${angs[i].toFixed(1)}°`, 'label-angle');
     });
     // Vertex handles khi chỉnh góc
     if (state.mode === 'edit') {
@@ -431,13 +497,42 @@ function renderPhotos() {
     </figure>`).join('') || '<div class="hint" style="grid-column:1/-1">Chưa có ảnh nào trong phòng này.</div>';
 }
 
+function renderMaterials() {
+  const r = room();
+  $('floorSwatches').innerHTML = FLOORS.map((f) => {
+    const c = floorCanvas(f.key);
+    const bg = c ? `url(${swatchUrl(f.key, c)})` : f.color;
+    return `<button class="swatch${(r.floorMat || 'none') === f.key ? ' on' : ''}" data-floor="${f.key}" title="${esc(f.name)}"><i style="background:${bg};background-size:cover"></i><span>${esc(f.name)}</span></button>`;
+  }).join('');
+  $('wallSwatches').innerHTML = ['', ...WALL_COLORS].map((c) => `<button class="swatch small${(r.wallColor || '') === c ? ' on' : ''}" data-wallc="${c}" title="${c || 'Mặc định'}"><i style="background:${c || 'linear-gradient(135deg,#64748b 50%,#94a3b8 50%)'}"></i></button>`).join('');
+}
+const swatchCache = new Map();
+function swatchUrl(key, c) {
+  if (!swatchCache.has(key)) { const t = document.createElement('canvas'); t.width = t.height = 96; t.getContext('2d').drawImage(c, 0, 0, 96, 96); swatchCache.set(key, t.toDataURL('image/jpeg', 0.8)); }
+  return swatchCache.get(key);
+}
+$('floorSwatches').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-floor]'); if (!b) return;
+  mutate(() => { room().floorMat = b.dataset.floor; }, `Sàn: ${floorInfo(b.dataset.floor).name}.`);
+});
+$('wallSwatches').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-wallc]'); if (!b) return;
+  mutate(() => { room().wallColor = b.dataset.wallc || ''; }, 'Đã đổi màu tường.');
+});
+$('btnMatAll').addEventListener('click', () => {
+  const src = room();
+  mutate(() => project.rooms.forEach((r) => { r.floorMat = src.floorMat; r.wallColor = src.wallColor; }), 'Đã áp vật liệu cho tất cả các phòng.');
+});
+
 function renderAll() {
   renderRoomSelect();
   renderProjectForm();
   renderPlanPanel();
   renderMeasureList();
   renderPhotos();
+  renderMaterials();
   renderScene();
+  if (plan2d.visible) plan2d.render();
 }
 
 // ---------- Sự kiện panel ----------
@@ -445,8 +540,8 @@ $('roomSelect').addEventListener('change', (e) => {
   project.activeRoomId = e.target.value;
   saveSoon(); renderAll(); fitView();
 });
-$('btnAddRoom').addEventListener('click', () => {
-  const name = prompt('Tên phòng mới:', `Phòng ${project.rooms.length + 1}`);
+$('btnAddRoom').addEventListener('click', async () => {
+  const name = await ask('Tên phòng mới:', `Phòng ${project.rooms.length + 1}`);
   if (name === null) return;
   mutate(() => {
     const r = newRoom(name || `Phòng ${project.rooms.length + 1}`, { ox: nextFreeX(), oz: 0 });
@@ -479,9 +574,9 @@ $('btnDupRoom').addEventListener('click', () => mutate(() => {
   copy.openings.forEach((o) => { o.id = uid('op'); });
   project.rooms.push(copy); project.activeRoomId = copy.id;
 }, 'Đã nhân bản phòng (không kèm ảnh).'));
-$('btnDelRoom').addEventListener('click', () => {
+$('btnDelRoom').addEventListener('click', async () => {
   if (project.rooms.length <= 1) { setStatus('Dự án cần ít nhất 1 phòng.'); return; }
-  if (!confirm(`Xóa phòng "${room().name}"? (Có thể hoàn tác)`)) return;
+  if (!(await confirmBox(`Xóa phòng "${room().name}"? (Có thể hoàn tác)`))) return;
   mutate(() => {
     project.rooms = project.rooms.filter((r) => r.id !== project.activeRoomId);
     project.activeRoomId = project.rooms[0].id;
@@ -498,8 +593,8 @@ $('btnAutoArrange').addEventListener('click', () => mutate(() => {
 
 $('roomH').addEventListener('change', () => mutate(() => { room().height = Math.max(1, num('roomH', 2.8)); }));
 $('roomT').addEventListener('change', () => mutate(() => { room().wallThickness = Math.max(0.05, num('roomT', 200) / 1000); }));
-$('btnRect').addEventListener('click', () => {
-  const v = prompt('Kích thước phòng chữ nhật Dài × Rộng (m), VD: 5.2 x 3.8', '5 x 4');
+$('btnRect').addEventListener('click', async () => {
+  const v = await ask('Kích thước phòng chữ nhật Dài × Rộng (m), VD: 5.2 x 3.8', '5 x 4');
   if (!v) return;
   const [w, d] = v.split(/[x×*,; ]+/).map(parseFloat);
   if (!(w > 0 && d > 0)) { setStatus('Kích thước không hợp lệ.'); return; }
@@ -587,13 +682,154 @@ function isoView(onlyActive = true) {
   controls.target.set(cx, b.h * 0.3, cz);
   controls.update();
 }
-function fitView() { if (state.mode === 'draw' || state.mode === 'edit' || state.mode === 'pin') topView(); else isoView(); }
-$('pillTopView').addEventListener('click', () => { topView(project.rooms.length === 1); setStatus('Góc nhìn mặt bằng.'); });
-$('pillIsoView').addEventListener('click', () => { isoView(false); setStatus('Góc nhìn phối cảnh 3D.'); });
+function fitView() {
+  if (plan2d.visible) { plan2d.fit(); return; } if (state.mode === 'draw' || state.mode === 'edit' || state.mode === 'pin') topView(); else isoView(); }
+function set2D(on) {
+  if (on) {
+    if (walk.on) exitWalk();
+    if (state.mode !== 'view') setMode('view');
+    plan2d.show();
+    labelRenderer.domElement.style.display = 'none';
+    snapBadge.textContent = 'MẶT BẰNG 2D: chạm tường để nhập chiều dài, chạm phòng để chọn';
+  } else {
+    plan2d.hide();
+    if (!walk.on) labelRenderer.domElement.style.display = '';
+    snapBadge.textContent = MODE_TEXT[state.mode];
+  }
+  $('pill2D3D').innerHTML = on ? '🧊 3D' : '📐 2D';
+  $('pill2D3D').classList.toggle('active', on);
+  $('pillCad').style.display = on ? '' : 'none';
+  settings.set('view2d', on ? '1' : '');
+}
+$('pill2D3D').addEventListener('click', () => { set2D(!plan2d.visible); if (!plan2d.visible) isoView(false); });
+$('pillCad').addEventListener('click', () => {
+  const t = plan2d.theme === 'cad' ? 'blue' : 'cad';
+  plan2d.setTheme(t);
+  settings.set('plan_theme', t);
+  $('pillCad').classList.toggle('active', t === 'cad');
+});
+$('pillWalk').addEventListener('click', () => (walk.on ? exitWalk() : enterWalk()));
+
+// ======================= ĐI DẠO 3D =======================
+function enterWalk() {
+  const r = room();
+  if (!r.points || r.points.length < 3) return;
+  if (plan2d.visible) set2D(false);
+  if (state.mode !== 'view') setMode('view');
+  walk.saved = { pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov };
+  const c = centroid(r.points);
+  const E = edges(r.points);
+  // Đứng giữa phòng, nhìn về tường dài nhất
+  const longest = E.reduce((a, b) => (b.len > a.len ? b : a), E[0]);
+  const mx = (longest.a.x + longest.b.x) / 2, mz = (longest.a.z + longest.b.z) / 2;
+  walk.yaw = Math.atan2(-(mx - c.x), -(mz - c.z));
+  walk.pitch = 0;
+  walk.on = true;
+  camera.position.set(r.ox + c.x, Math.min(1.6, r.height - 0.2), r.oz + c.z);
+  camera.fov = 70; camera.updateProjectionMatrix();
+  camera.rotation.order = 'YXZ';
+  controls.enabled = false;
+  grid.visible = false;
+  scene.background = new THREE.Color(0xcfe3f5);
+  labelRenderer.domElement.style.display = 'none';
+  document.body.classList.add('walking');
+  $('pillWalk').classList.add('active');
+  snapBadge.textContent = 'ĐI DẠO: kéo để nhìn, giữ nút mũi tên (hoặc W A S D) để đi';
+  renderScene();
+}
+function exitWalk() {
+  walk.on = false;
+  walk.keys.clear(); walk.pad.f = walk.pad.s = 0;
+  if (walk.saved) { camera.position.copy(walk.saved.pos); controls.target.copy(walk.saved.target); camera.fov = walk.saved.fov; camera.updateProjectionMatrix(); }
+  camera.rotation.order = 'XYZ';
+  camera.up.set(0, 1, 0);
+  controls.enabled = true;
+  controls.update();
+  grid.visible = true;
+  scene.background = BG;
+  labelRenderer.domElement.style.display = '';
+  document.body.classList.remove('walking');
+  $('pillWalk').classList.remove('active');
+  snapBadge.textContent = MODE_TEXT[state.mode];
+  renderScene();
+}
+function insideAnyRoom(x, z, margin = 0.25) {
+  return project.rooms.some((r) => {
+    const p = { x: x - r.ox, z: z - r.oz };
+    if (!pointInPolygon(p, r.points)) return false;
+    return edges(r.points).every((e) => {
+      const t = Math.max(0, Math.min(e.len, (p.x - e.a.x) * e.ux + (p.z - e.a.z) * e.uz));
+      const d = Math.hypot(p.x - (e.a.x + e.ux * t), p.z - (e.a.z + e.uz * t));
+      if (d >= margin) return true;
+      // cho đi qua cửa đi
+      return (r.openings || []).some((o) => o.type === 'door' && o.wall === e.i && t > o.offset + 0.1 && t < o.offset + o.width - 0.1);
+    });
+  }) || doorPassage(x, z);
+}
+function doorPassage(x, z) {
+  // Điểm nằm trong ô cửa đi (xuyên qua bề dày tường) → cho phép
+  return project.rooms.some((r) => {
+    const p = { x: x - r.ox, z: z - r.oz };
+    const E = edges(r.points);
+    return (r.openings || []).some((o) => {
+      if (o.type !== 'door') return false;
+      const e = E[o.wall]; if (!e) return false;
+      const s = (p.x - e.a.x) * e.ux + (p.z - e.a.z) * e.uz;
+      const n = (p.x - e.a.x) * e.nx + (p.z - e.a.z) * e.nz;
+      return s > o.offset + 0.1 && s < o.offset + o.width - 0.1 && n > -0.4 && n < (r.wallThickness || 0.2) + 0.4;
+    });
+  });
+}
+function walkStep(dt) {
+  const k = walk.keys;
+  const f = walk.pad.f + (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0);
+  const sd = walk.pad.s + (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0);
+  const turn = (k.has('arrowleft') ? 1 : 0) - (k.has('arrowright') ? 1 : 0);
+  walk.yaw += turn * dt * 1.6;
+  if (f || sd) {
+    const sp = 1.3 * dt;
+    const fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw);
+    const dx = (fx * f - fz * sd) * sp, dz = (fz * f + fx * sd) * sp;
+    const P = camera.position;
+    if (insideAnyRoom(P.x + dx, P.z + dz)) { P.x += dx; P.z += dz; }
+    else if (insideAnyRoom(P.x + dx, P.z)) P.x += dx;
+    else if (insideAnyRoom(P.x, P.z + dz)) P.z += dz;
+  }
+  camera.rotation.set(walk.pitch, walk.yaw, 0);
+}
+{
+  let look = null;
+  const el = renderer.domElement;
+  el.addEventListener('pointerdown', (e) => { if (!walk.on) return; look = { x: e.clientX, y: e.clientY, yaw: walk.yaw, pitch: walk.pitch, id: e.pointerId }; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointermove', (e) => {
+    if (!walk.on || !look || e.pointerId !== look.id) return;
+    walk.yaw = look.yaw + (e.clientX - look.x) * 0.005;
+    walk.pitch = Math.max(-1.2, Math.min(1.2, look.pitch + (e.clientY - look.y) * 0.005));
+  });
+  const endLook = () => { look = null; };
+  el.addEventListener('pointerup', endLook);
+  el.addEventListener('pointercancel', endLook);
+  window.addEventListener('keyup', (e) => walk.keys.delete(e.key.toLowerCase()));
+  window.addEventListener('blur', () => walk.keys.clear());
+  document.querySelectorAll('[data-walk]').forEach((b) => {
+    const [axis, val] = b.dataset.walk.split(':');
+    const on = (e) => { e.preventDefault(); walk.pad[axis] = +val; b.setPointerCapture?.(e.pointerId); };
+    const off = () => { walk.pad[axis] = 0; };
+    b.addEventListener('pointerdown', on);
+    b.addEventListener('pointerup', off);
+    b.addEventListener('pointercancel', off);
+    b.addEventListener('lostpointercapture', off);
+  });
+  $('btnWalkExit').addEventListener('click', exitWalk);
+}
 $('pillUndo').addEventListener('click', undo);
 window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
-  if (e.key === 'Escape') setMode('view');
+  if (e.key === 'Escape') { if (walk.on) exitWalk(); else setMode('view'); }
+  if (walk.on && !/input|textarea|select/i.test(document.activeElement?.tagName || '')) {
+    const k = e.key.toLowerCase();
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { walk.keys.add(k); e.preventDefault(); }
+  }
 });
 
 // ======================= CHẾ ĐỘ TƯƠNG TÁC =======================
@@ -607,6 +843,10 @@ const MODE_TEXT = {
 };
 const toggleMode = (m) => setMode(state.mode === m ? 'view' : m);
 function setMode(m) {
+  if (m !== 'view') {
+    if (plan2d.visible) set2D(false);
+    if (walk.on) exitWalk();
+  }
   state.mode = m;
   state.pendingStart = null;
   state.drawPts = [];
@@ -751,6 +991,7 @@ function showSnap(best) {
 // ---------- Con trỏ ----------
 let down = null;
 renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (walk.on) return;
   down = { x: e.clientX, y: e.clientY };
   if (state.mode === 'edit') {
     const { px, py } = setRay(e.clientX, e.clientY);
@@ -769,6 +1010,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
 });
 let dragRaf = 0;
 renderer.domElement.addEventListener('pointermove', (e) => {
+  if (walk.on) return;
   if (state.mode === 'edit' && state.dragIdx >= 0) {
     setRay(e.clientX, e.clientY);
     const p = floorHitLocal();
@@ -790,6 +1032,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   else if (state.mode === 'pin') { setRay(e.clientX, e.clientY); const p = floorHitLocal(); if (p) showSnap({ point: p, type: 'grid' }); }
 });
 renderer.domElement.addEventListener('pointerup', (e) => {
+  if (walk.on) return;
   if (state.mode === 'edit' && state.dragIdx >= 0) {
     state.dragIdx = -1;
     controls.enabled = true;
@@ -930,6 +1173,8 @@ async function openCamera(purpose) {
   camPurpose = purpose;
   aiQueue.length = 0;
   $('camQueue').textContent = '0';
+  // Trong Claude / trình duyệt không cho phát camera trực tiếp: mở camera hệ thống qua ô chọn file
+  if (inClaude || !navigator.mediaDevices?.getUserMedia) { $('camCapture').click(); return; }
   try {
     if (mediaStream) mediaStream.getTracks().forEach((t) => t.stop());
     mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
@@ -937,9 +1182,31 @@ async function openCamera(purpose) {
     cameraModal.classList.add('open');
     $('btnCaptureAnalyze').style.display = purpose === 'photo' ? 'none' : '';
   } catch (err) {
-    setStatus(`Không mở được camera (${err.message}). Cần mở web qua HTTPS; hoặc dùng nút chọn ảnh.`);
+    setStatus(`Không mở được camera trực tiếp (${err.message}). Bấm lại để chụp bằng camera của máy.`);
+    inCaptureFallback = true;
   }
 }
+let inCaptureFallback = false;
+for (const id of ['btnOpenCamera', 'pillCam', 'btnPhotoCam']) {
+  // Lần bấm sau khi camera trực tiếp lỗi: mở camera hệ thống (phải nằm trong cú chạm)
+  $(id).addEventListener('click', (e) => { if (inCaptureFallback) { e.stopImmediatePropagation(); camPurpose = id === 'btnPhotoCam' ? 'photo' : 'ai'; $('camCapture').click(); } }, true);
+}
+$('camCapture').addEventListener('change', async (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (!files.length) return;
+  const img = await loadImageFile(files[0]);
+  const ph = await makePhoto(img, img.naturalWidth, img.naturalHeight);
+  if (camPurpose === 'photo') { addPhotoAndPin(ph); return; }
+  mutate(() => room().photos.push(ph), null, { rebuild: false });
+  renderPhotos();
+  aiQueue.push(toAIImage(frameCanvas(img, img.naturalWidth, img.naturalHeight, 1568)));
+  $('capCount').textContent = String(aiQueue.length);
+  $('cap-dialog').showModal();
+});
+$('capMore').addEventListener('click', () => { $('cap-dialog').close(); $('camCapture').click(); });
+$('capAI').addEventListener('click', async () => { $('cap-dialog').close(); await runAI(aiQueue.splice(0)); });
+$('capDone').addEventListener('click', () => { $('cap-dialog').close(); aiQueue.length = 0; setStatus('Đã lưu ảnh vào phòng.'); });
 function closeCamera() {
   if (mediaStream) { mediaStream.getTracks().forEach((t) => t.stop()); mediaStream = null; }
   cameraModal.classList.remove('open');
@@ -1067,6 +1334,12 @@ $('btnAnalyzeUpload').addEventListener('click', async () => {
   await runAI(images);
 });
 
+function b64ToBlob({ base64, mediaType }) {
+  const bin = atob(base64);
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Blob([u], { type: mediaType });
+}
 async function runAI(images) {
   if (!images.length) return;
   const r = room();
@@ -1077,7 +1350,10 @@ async function runAI(images) {
   }
   setStatus(`Claude đang phân tích ${images.length} ảnh và dựng mặt bằng… (10–60 giây)`);
   try {
-    const res = await analyzeRoomImages({ apiKey: apiKeyInput.value.trim(), model: $('aiModel').value, images, note: $('extraNote').value.trim(), known });
+    const note = $('extraNote').value.trim();
+    const res = sampler
+      ? await analyzeWithSampler(sampler, { blobs: images.map(b64ToBlob), note, known })
+      : await analyzeRoomImages({ apiKey: apiKeyInput.value.trim(), model: $('aiModel').value, images, note, known });
     const pts = normalizePolygon(res.room.corners, { alignFirstEdge: false });
     mutate(() => {
       r.points = pts;
@@ -1135,6 +1411,7 @@ $('btnStartAR').addEventListener('click', async () => {
 
 function cleanupAR() {
   arOverlay.classList.remove('active');
+  arLabelPool.forEach((d) => d.remove()); arLabelPool.length = 0;
   if (ar.reticle) scene.remove(ar.reticle);
   clearGroup(ar.group); scene.remove(ar.group);
   ar.hitSource = null; ar.session = null; ar.reticle = null;
@@ -1254,6 +1531,63 @@ function isDefaultRoom(r) {
     Math.abs(area(r.points) - 20) < 1e-6;
 }
 
+// Nhãn mm / góc ° nổi trên hình camera + mặt bằng nhỏ hiện dần khi đi vòng phòng
+const arLabelPool = [];
+const _pv = new THREE.Vector3();
+function arLabelsUpdate(reticlePos) {
+  const host = $('ar-labels');
+  const cam = renderer.xr.getCamera();
+  const W = host.clientWidth, H = host.clientHeight;
+  const pts = ar.mode === 'corner' && reticlePos ? [...ar.corners, reticlePos] : ar.corners.slice();
+  const items = [];
+  for (let i = 1; i < pts.length; i++) {
+    _pv.copy(pts[i - 1]).lerp(pts[i], 0.5);
+    items.push({ p: _pv.clone(), t: `${Math.round(pts[i - 1].distanceTo(pts[i]) * 1000)}`, c: 'len' });
+  }
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = pts[i - 1], b = pts[i], c = pts[i + 1];
+    items.push({ p: b.clone(), t: `${angleAt({ x: a.x, z: a.z }, { x: b.x, z: b.z }, { x: c.x, z: c.z }).toFixed(1)}°`, c: 'ang' });
+  }
+  while (arLabelPool.length < items.length) { const d = document.createElement('div'); host.appendChild(d); arLabelPool.push(d); }
+  arLabelPool.forEach((d, i) => {
+    const it = items[i];
+    if (!it) { d.style.display = 'none'; return; }
+    const v = it.p.project(cam);
+    if (v.z > 1 || Math.abs(v.x) > 1.2 || Math.abs(v.y) > 1.2) { d.style.display = 'none'; return; }
+    d.className = `ar-lbl ${it.c}`;
+    d.textContent = it.t;
+    d.style.display = '';
+    d.style.transform = `translate(${((v.x + 1) / 2) * W}px, ${((1 - v.y) / 2) * H}px) translate(-50%, -50%)`;
+  });
+  drawARMinimap(pts, reticlePos);
+}
+function drawARMinimap(pts, reticlePos) {
+  const c = $('ar-minimap');
+  const ctx = c.getContext('2d');
+  const S = c.width;
+  ctx.clearRect(0, 0, S, S);
+  ctx.fillStyle = 'rgba(10,15,23,0.75)';
+  ctx.fillRect(0, 0, S, S);
+  if (!pts.length) return;
+  const xs = pts.map((p) => p.x), zs = pts.map((p) => p.z);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+  const k = (S - 24) / Math.max(maxX - minX, maxZ - minZ, 1);
+  const ox = (S - (maxX - minX) * k) / 2 - minX * k, oz = (S - (maxZ - minZ) * k) / 2 - minZ * k;
+  const P = (p) => [p.x * k + ox, p.z * k + oz];
+  if (ar.corners.length >= 3) {
+    ctx.beginPath(); ar.corners.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, ...P(p))); ctx.closePath();
+    ctx.fillStyle = 'rgba(34,211,238,0.12)'; ctx.fill();
+  }
+  ctx.lineWidth = 2.5; ctx.strokeStyle = '#22d3ee';
+  ctx.beginPath(); ar.corners.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, ...P(p))); ctx.stroke();
+  if (reticlePos && ar.mode === 'corner' && ar.corners.length) {
+    ctx.setLineDash([4, 3]); ctx.strokeStyle = '#facc15';
+    ctx.beginPath(); ctx.moveTo(...P(ar.corners[ar.corners.length - 1])); ctx.lineTo(...P(reticlePos)); ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.fillStyle = '#a3e635';
+  ar.corners.forEach((p) => { const [x, y] = P(p); ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill(); });
+}
+
 const _q = new THREE.Quaternion(), _o = new THREE.Vector3(), _d = new THREE.Vector3();
 function arFrame(frame) {
   const ref = renderer.xr.getReferenceSpace();
@@ -1265,6 +1599,7 @@ function arFrame(frame) {
     ar.reticle.matrix.fromArray(pose.transform.matrix);
     reticlePos = new THREE.Vector3().setFromMatrixPosition(ar.reticle.matrix);
   } else ar.reticle.visible = false;
+  try { arLabelsUpdate(reticlePos); } catch { /* bỏ qua khung lỗi */ }
 
   const live = $('ar-live');
   if (ar.mode === 'corner') {
@@ -1347,16 +1682,14 @@ $('btnMeshTrace').addEventListener('click', () => {
 // ======================= XUẤT FILE =======================
 $('btnExportDXF').addEventListener('click', () => {
   const dxf = buildDXF(project, { unit: $('dxfUnit').value });
-  download(new Blob([dxf], { type: 'application/dxf' }), dxfFileName(project));
-  setStatus('Đã xuất DXF (mở bằng AutoCAD/ZWCAD/BricsCAD).');
+  download(dxf, dxfFileName(project), 'Đã xuất bản vẽ CAD');
 });
 $('btnExportPDF').addEventListener('click', async () => {
   if (!window.jspdf) { setStatus('Thư viện PDF chưa tải xong, kiểm tra mạng và thử lại.'); return; }
   setStatus('Đang dựng hồ sơ PDF…');
   try {
     const doc = await buildPDF(project, { paper: $('pdfPaper').value, includePhotos: $('pdfPhotos').checked });
-    doc.save(`${slug(project.name)}-ho-so-hien-trang.pdf`);
-    setStatus(`Đã xuất PDF ${doc.getNumberOfPages()} trang.`);
+    await download(doc.output('blob'), `${slug(project.name)}-ho-so-hien-trang.pdf`, `Đã xuất PDF ${doc.getNumberOfPages()} trang`);
   } catch (err) {
     setStatus(`Lỗi xuất PDF: ${err.message}`);
   }
@@ -1369,8 +1702,7 @@ $('btnExportCSV').addEventListener('click', () => {
       .map((v) => (typeof v === 'number' ? v.toFixed(2) : `"${String(v).replace(/"/g, '""')}"`));
   });
   const csv = '﻿' + [head.join(','), ...rows.map((r) => r.join(','))].join('\r\n');
-  download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${slug(project.name)}-khoi-luong.csv`);
-  setStatus('Đã xuất bảng khối lượng CSV.');
+  download(csv, `${slug(project.name)}-khoi-luong.csv`, 'Đã xuất bảng khối lượng');
 });
 $('btnExportGLB').addEventListener('click', async () => {
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
@@ -1383,8 +1715,7 @@ $('btnExportGLB').addEventListener('click', async () => {
     exp.add(c);
   });
   new GLTFExporter().parse(exp, (res) => {
-    download(new Blob([res], { type: 'model/gltf-binary' }), `${slug(project.name)}-3d.glb`);
-    setStatus('Đã xuất mô hình 3D .glb.');
+    download(res, `${slug(project.name)}-3d.glb`, 'Đã xuất mô hình 3D');
   }, (err) => setStatus(`Lỗi xuất GLB: ${err.message}`), { binary: true });
 });
 
@@ -1398,13 +1729,14 @@ async function loadProject(p) {
   renderAll();
   await renderProjectList();
   isoView(false);
+  if (plan2d.visible) plan2d.fit();
 }
 $('projectSelect').addEventListener('change', async (e) => {
   const p = await db.get(e.target.value);
   if (p) { await db.put(project); await loadProject(p); setStatus(`Đã mở "${project.name}".`); }
 });
 $('btnNewProject').addEventListener('click', async () => {
-  const name = prompt('Tên công trình:', 'Dự án khảo sát mới');
+  const name = await ask('Tên công trình:', 'Dự án khảo sát mới');
   if (name === null) return;
   await db.put(project);
   const p = newProject(name || 'Dự án khảo sát mới');
@@ -1413,7 +1745,8 @@ $('btnNewProject').addEventListener('click', async () => {
   setStatus('Đã tạo dự án mới.');
 });
 $('btnDelProject').addEventListener('click', async () => {
-  if (!confirm(`Xóa vĩnh viễn dự án "${project.name}" khỏi thiết bị? Hãy sao lưu .json trước.`)) return;
+  if (!(await confirmBox(`Xóa vĩnh viễn dự án "${project.name}"? Hãy sao lưu .json trước.`))) return;
+  cloudStore().then((c) => c?.remove(project.id)).catch(() => {});
   await db.remove(project.id);
   const list = await db.list();
   const next = list[0] ? await db.get(list[0].id) : newProject();
@@ -1421,9 +1754,7 @@ $('btnDelProject').addEventListener('click', async () => {
   setStatus('Đã xóa dự án.');
 });
 $('btnExportJSON').addEventListener('click', () => {
-  const blob = new Blob([JSON.stringify({ app: 'camera-hien-trang', version: 2, project })], { type: 'application/json' });
-  download(blob, `${slug(project.name)}.cht.json`);
-  setStatus('Đã sao lưu dự án (kèm ảnh) ra file .json.');
+  download(JSON.stringify({ app: 'camera-hien-trang', version: 2, project }), `${slug(project.name)}.cht.json`, 'Đã sao lưu dự án (kèm ảnh)');
 });
 $('btnImportJSON').addEventListener('click', () => $('jsonInput').click());
 $('jsonInput').addEventListener('change', async (e) => {
@@ -1447,7 +1778,7 @@ $('jsonInput').addEventListener('change', async (e) => {
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; $('install-btn').style.display = 'inline-flex'; });
 $('install-btn').addEventListener('click', async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('install-btn').style.display = 'none'; });
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+if (!inClaude && 'serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 const updateOnline = () => { $('offline-badge').textContent = navigator.onLine ? '' : '• Ngoại tuyến'; };
@@ -1463,17 +1794,43 @@ function onResize() {
   camera.updateProjectionMatrix();
   renderer.setSize(container.clientWidth, container.clientHeight);
   labelRenderer.setSize(container.clientWidth, container.clientHeight);
+  plan2d.resize();
 }
 window.addEventListener('resize', onResize);
 
 renderer.setAnimationLoop((ts, frame) => {
+  const dt = Math.min(0.1, (ts - (walk.last || ts)) / 1000); walk.last = ts;
   if (frame && ar.hitSource) arFrame(frame);
+  else if (walk.on) walkStep(dt);
   else controls.update();
+  if (plan2d.visible && !walk.on) return; // 2D đang che 3D: khỏi vẽ 3D cho đỡ tốn pin
   renderer.render(scene, camera);
   if (!renderer.xr.isPresenting) labelRenderer.render(scene, camera);
 });
 
+async function mergeCloud() {
+  // Lấy bản mới nhất giữa máy này và bản lưu theo tài khoản Claude
+  const c = await cloudStore().catch(() => null);
+  if (!c) return false;
+  const remote = await c.list().catch(() => []);
+  for (const rp of remote) {
+    const local = await db.get(rp.id).catch(() => null);
+    if (local && (local.updatedAt || 0) >= (rp.updatedAt || 0)) continue;
+    if (local) {
+      // giữ ảnh gốc của máy này
+      const big = new Map();
+      local.rooms?.forEach((r) => r.photos?.forEach((ph) => big.set(ph.id, ph)));
+      rp.rooms?.forEach((r) => r.photos?.forEach((ph) => { const b = big.get(ph.id); if (b) { ph.dataUrl = b.dataUrl; ph.thumb = ph.thumb || b.thumb; } }));
+    }
+    rp.rooms?.forEach((r) => r.photos?.forEach((ph) => { if (!ph.dataUrl && ph.thumb) ph.dataUrl = ph.thumb; }));
+    await db.put(migrateProject(rp)).catch(() => {});
+  }
+  return true;
+}
+
 (async function init() {
+  if (inClaude) document.body.classList.add('in-claude');
+  const hasCloud = await mergeCloud().catch(() => false);
   let p = null;
   try {
     const last = settings.get('lastProject');
@@ -1483,5 +1840,15 @@ renderer.setAnimationLoop((ts, frame) => {
   if (!p) p = newProject('Dự án khảo sát mới');
   await loadProject(p);
   checkARSupport();
-  setStatus('Sẵn sàng. Dữ liệu tự lưu trên thiết bị. Bắt đầu ở tab "Quét" hoặc "Mặt bằng".');
+  plan2d.setTheme(settings.get('plan_theme', 'blue'));
+  $('pillCad').classList.toggle('active', plan2d.theme === 'cad');
+  set2D(settings.get('view2d', '') === '1');
+  sampler = await claudeSampler().catch(() => null);
+  if (sampler) {
+    document.body.classList.add('has-sampler');
+    $('aiHint').textContent = 'AI chạy bằng tài khoản Claude của bạn, không cần API key.';
+  }
+  setStatus(hasCloud
+    ? 'Sẵn sàng. Dự án tự lưu theo tài khoản Claude (mở lại trên máy khác vẫn còn, ảnh gốc lưu trên máy này).'
+    : 'Sẵn sàng. Dữ liệu tự lưu trên thiết bị. Bắt đầu ở tab "Quét" hoặc "Mặt bằng".');
 })();

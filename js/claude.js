@@ -111,6 +111,27 @@ export async function analyzeRoomImages({ apiKey, model, images, note, known }) 
   return sanitize(parsed);
 }
 
+/** Trong trang Claude: hỏi qua capability `sample` (tài khoản Claude của người xem, không cần key). */
+export async function analyzeWithSampler(sample, { blobs, note, known }) {
+  const prompt = `${buildPrompt(note, known)}
+
+Chỉ trả về MỘT đối tượng JSON đúng theo JSON Schema sau, không kèm chữ nào khác:
+${JSON.stringify(SCHEMA)}`;
+  try {
+    const data = await sample.json(prompt, { images: blobs, modelTier: 'complex', cache: false });
+    return sanitize(data || {});
+  } catch (e) {
+    const msg = {
+      not_granted: 'Bạn chưa cho phép trang dùng Claude.',
+      rate_limited: 'Đang gửi quá nhiều yêu cầu hoặc đã hết hạn mức, thử lại sau.',
+      image_rejected: 'Ảnh không hợp lệ hoặc quá lớn.',
+      invalid_json: 'AI trả lời sai định dạng, bấm phân tích lại.',
+      refused: 'Claude từ chối xử lý ảnh này.'
+    }[e?.code];
+    throw new Error(msg || e?.message || 'Lỗi gọi Claude.');
+  }
+}
+
 function sanitize(p) {
   const pos = (v, d) => (Number.isFinite(+v) && +v > 0 ? +v : d);
   let corners = (p.room?.corners || []).map((c) => ({ x: +c.x || 0, z: +c.z || 0 }));
