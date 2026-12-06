@@ -103,6 +103,18 @@
           <div class="hint" id="arSupportHint">• Chạm lần lượt các <b>góc tường ở chân tường</b> → mặt bằng đa giác thật (phòng chữ L, vát góc...).<br>• Chế độ <b>Đo cao</b>: chấm chân tường rồi ngắm lên mép trần.<br>• Chế độ <b>Thước</b>: đo nhanh 2 điểm bất kỳ.</div>
         </div>
         <div class="card">
+          <h3>📱 Lấy số đo từ app Đo (Measure) của iPhone/iPad</h3>
+          <ol class="steps">
+            <li>Mở app <b>Đo</b> có sẵn của Apple, đo tường / cao trần / cửa.</li>
+            <li>Bấm <b>nút chụp tròn trắng</b> trong app Đo: ảnh lưu vào Ảnh kèm số đo.</li>
+            <li>Quay lại đây, chọn các ảnh đó. AI đọc số đo, bạn gán vào tường T1, T2… rồi áp dụng.</li>
+          </ol>
+          <input id="measureShotInput" type="file" accept="image/*" multiple hidden />
+          <button id="btnMeasureShots" class="success">🖼 Chọn ảnh từ app Đo</button>
+          <div id="measureImport"></div>
+          <div class="hint">Mỗi ảnh được lưu vào mục Ảnh của phòng, kèm số đo trong ghi chú, và có trong hồ sơ PDF.</div>
+        </div>
+        <div class="card">
           <h3>2. Nhập theo thước laser (iPad / iPhone)</h3>
           <textarea id="laserInput" rows="4" placeholder="Mỗi dòng 1 tường: chiều dài [góc rẽ]&#10;4.25&#10;3.60&#10;1.20 -90   (rẽ phải)&#10;2.00&#10;..."></textarea>
           <div class="grid-2">

@@ -6,7 +6,7 @@ import {
   setEdgeLength, rectPolygon, validateOpenings, area, cornerAngles, angleAt, pointInPolygon
 } from './geometry.js';
 import { db, uid, newRoom, newProject, migrateProject, settings } from './store.js';
-import { MODELS, analyzeRoomImages, analyzeWithSampler } from './claude.js';
+import { MODELS, analyzeRoomImages, analyzeWithSampler, readMeasureShot } from './claude.js';
 import { FLOORS, WALL_COLORS, floorCanvas, floorInfo } from './materials.js';
 import { createPlan2D } from './plan2d.js';
 import { inClaude, saveFile, ask, confirmBox, claudeSampler, cloudStore } from './platform.js';
@@ -1367,6 +1367,83 @@ async function runAI(images) {
     setStatus(`Lỗi AI: ${err.message}`);
   }
 }
+
+// ======================= NHẬP TỪ APP ĐO (MEASURE) =======================
+const KIND_VN = { wall: 'Tường', height: 'Cao trần', door: 'Cửa đi', window: 'Cửa sổ', other: 'Khác' };
+let measureRows = []; // { photoId, thumb, mm, kind, label, target }
+$('btnMeasureShots').addEventListener('click', () => $('measureShotInput').click());
+$('measureShotInput').addEventListener('change', async (e) => {
+  const files = [...e.target.files].slice(0, 12);
+  e.target.value = '';
+  if (!files.length) return;
+  if (!sampler && !apiKeyInput.value.trim()) { setStatus('Cần Claude để đọc số đo: mở app trong Claude, hoặc nhập API key ở mục 3.'); return; }
+  const r = room();
+  const nWalls = r.points.length;
+  const used = new Set(measureRows.map((m) => m.target));
+  let nextWall = 0;
+  const pickWall = () => { while (nextWall < nWalls && used.has(`w${nextWall}`)) nextWall++; return nextWall < nWalls ? `w${nextWall++}` : 'keep'; };
+  let done = 0, found = 0;
+  for (const f of files) {
+    setStatus(`Claude đang đọc số đo ảnh ${done + 1}/${files.length}…`);
+    try {
+      const img = await loadImageFile(f);
+      const ph = await makePhoto(img, img.naturalWidth, img.naturalHeight, 'App Đo');
+      const im = toAIImage(frameCanvas(img, img.naturalWidth, img.naturalHeight, 1568));
+      const ms = await readMeasureShot({ sample: sampler, apiKey: apiKeyInput.value.trim(), model: $('aiModel').value, image: im, blob: b64ToBlob(im) });
+      ph.note = ms.length ? `App Đo: ${ms.map((m) => `${m.label || KIND_VN[m.kind]} ${m.mm} mm`).join('; ')}` : 'App Đo (không đọc được số)';
+      mutate(() => room().photos.push(ph), null, { rebuild: false });
+      ms.forEach((m) => {
+        const target = m.kind === 'wall' ? pickWall() : m.kind === 'height' && !used.has('h') ? 'h' : 'keep';
+        used.add(target);
+        measureRows.push({ photoId: ph.id, thumb: ph.thumb, ...m, target });
+      });
+      found += ms.length;
+    } catch (err) {
+      setStatus(`Ảnh ${f.name}: ${err.message}`);
+    }
+    done++;
+  }
+  renderPhotos();
+  renderMeasureImport();
+  $('measureImport').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setStatus(found ? `Đọc được ${found} số đo từ ${done} ảnh. Kiểm tra cột "Gán cho" rồi bấm Áp dụng.` : 'Không đọc được số đo nào. Hãy chụp sao cho nhãn số đo nằm rõ trong khung.');
+});
+function renderMeasureImport() {
+  const el = $('measureImport');
+  if (!measureRows.length) { el.innerHTML = ''; return; }
+  const r = room();
+  const opts = (sel) => [['keep', 'Chỉ lưu số đo'], ['h', 'Cao trần'], ...edges(r.points).map((e, i) => [`w${i}`, `T${i + 1} (hiện ${Math.round(e.len * 1000)})`]), ['del', 'Bỏ']]
+    .map(([v, t]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${t}</option>`).join('');
+  el.innerHTML = `<table class="walls mi"><thead><tr><th></th><th>Số đo (mm)</th><th>Gán cho</th></tr></thead><tbody>${measureRows.map((m, i) => `<tr data-mi="${i}">
+      <td><img src="${m.thumb}" alt="" /></td>
+      <td><input type="number" data-f="mm" value="${m.mm}" step="1" /><small>${esc(m.label || KIND_VN[m.kind])}</small></td>
+      <td><select data-f="target">${opts(m.target)}</select></td></tr>`).join('')}</tbody></table>
+    <div class="grid-2"><button id="btnMeasureApply" class="success">✅ Áp dụng vào phòng</button><button id="btnMeasureClear" class="secondary">Xoá danh sách</button></div>`;
+}
+$('measureImport').addEventListener('change', (e) => {
+  const tr = e.target.closest('[data-mi]'); if (!tr) return;
+  const m = measureRows[+tr.dataset.mi];
+  if (e.target.dataset.f === 'mm') m.mm = Math.max(1, Math.round(+e.target.value || 0));
+  else m.target = e.target.value;
+});
+$('measureImport').addEventListener('click', (e) => {
+  if (e.target.id === 'btnMeasureClear') { measureRows = []; renderMeasureImport(); return; }
+  if (e.target.id !== 'btnMeasureApply') return;
+  const rows = measureRows.filter((m) => m.target !== 'del');
+  const r = room();
+  const walls = rows.filter((m) => m.target.startsWith('w') && +m.target.slice(1) < r.points.length).length;
+  mutate(() => {
+    rows.filter((m) => m.target.startsWith('w')).sort((a, b) => +a.target.slice(1) - +b.target.slice(1)).forEach((m) => {
+      const i = +m.target.slice(1);
+      if (i < r.points.length) r.points = setEdgeLength(r.points, i, m.mm / 1000);
+    });
+    const h = rows.find((m) => m.target === 'h');
+    if (h) r.height = +(h.mm / 1000).toFixed(3);
+    rows.forEach((m) => r.arTapes.push({ dist: m.mm / 1000, label: `${m.label || KIND_VN[m.kind]} (app Đo, ${photoLabel(m.photoId)})` }));
+  }, `Đã áp dụng: ${walls} tường${rows.some((m) => m.target === 'h') ? ', cao trần' : ''}; ${rows.length} số đo lưu vào phòng.`);
+  measureRows = [];
+  renderMeasureImport();
+});
 
 // ======================= WEBXR AR =======================
 const ar = {

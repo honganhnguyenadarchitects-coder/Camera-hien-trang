@@ -72,15 +72,19 @@ ${known ? `Số đo thực tế đã có (ưu tiên tuyệt đối, chỉ ước
  * Trả về { room:{name,height,corners}, openings, items, confidence, notes }
  */
 export async function analyzeRoomImages({ apiKey, model, images, note, known }) {
+  return sanitize(await callJSON({ apiKey, model, images, prompt: buildPrompt(note, known), schema: SCHEMA }));
+}
+
+async function callJSON({ apiKey, model, images, prompt, schema, effort = 'high' }) {
   if (!apiKey) throw new Error('Chưa nhập Claude API Key.');
   const content = [
     ...images.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mediaType, data: im.base64 } })),
-    { type: 'text', text: buildPrompt(note, known) }
+    { type: 'text', text: prompt }
   ];
   const body = {
     model: model || MODELS[0].id,
     max_tokens: 16000,
-    output_config: { effort: 'high', format: { type: 'json_schema', schema: SCHEMA } },
+    output_config: { effort, format: { type: 'json_schema', schema } },
     fallbacks: 'default',
     messages: [{ role: 'user', content }]
   };
@@ -107,8 +111,50 @@ export async function analyzeRoomImages({ apiKey, model, images, note, known }) 
 
   const textBlock = (data.content || []).find((b) => b.type === 'text');
   if (!textBlock) throw new Error('Claude không trả về dữ liệu.');
-  const parsed = JSON.parse(textBlock.text);
-  return sanitize(parsed);
+  return JSON.parse(textBlock.text);
+}
+
+// ---------- Đọc ảnh chụp màn hình từ app Đo (Measure) của Apple ----------
+const MEASURE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['measurements'],
+  properties: {
+    measurements: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['value_mm', 'kind', 'label'],
+        properties: {
+          value_mm: { type: 'number', description: 'Giá trị đã đổi ra milimét' },
+          kind: { type: 'string', enum: ['wall', 'height', 'door', 'window', 'other'] },
+          label: { type: 'string', description: 'Mô tả ngắn: đo cái gì, ở đâu' }
+        }
+      }
+    }
+  }
+};
+const MEASURE_PROMPT = `Ảnh là ảnh chụp màn hình từ app Đo (Measure) của iPhone/iPad hoặc ảnh có ghi số đo (thước laser, ghi tay).
+Hãy đọc TẤT CẢ các số đo hiển thị trên ảnh (nhãn trắng trên đường đo vàng/trắng, hoặc số trên màn hình máy đo).
+- Đổi về milimét: "3,25 m" = 3250; "325 cm" = 3250; "10 ft 8 in" = 3251. Dấu phẩy là dấu thập phân.
+- kind: wall = chiều dài/rộng tường hay sàn (đường đo nằm ngang dọc tường); height = chiều cao trần/tường (đường đo thẳng đứng từ sàn lên trần); door = kích thước cửa đi; window = cửa sổ; other = vật khác.
+- label: mô tả ngắn bằng tiếng Việt, VD "Tường dài phía cửa sổ", "Cao trần", "Rộng cửa đi".
+Không bịa số không có trên ảnh. Nếu không thấy số đo nào, trả về mảng rỗng.`;
+
+export async function readMeasureShot({ sample, apiKey, model, image, blob }) {
+  let data;
+  if (sample) {
+    try {
+      data = await sample.json(`${MEASURE_PROMPT}\n\nChỉ trả về MỘT đối tượng JSON theo JSON Schema:\n${JSON.stringify(MEASURE_SCHEMA)}`, { images: [blob], modelTier: 'complex', cache: false });
+    } catch (e) { throw new Error(e?.message || 'Lỗi gọi Claude.'); }
+  } else {
+    data = await callJSON({ apiKey, model, images: [image], prompt: MEASURE_PROMPT, schema: MEASURE_SCHEMA, effort: 'medium' });
+  }
+  const kinds = ['wall', 'height', 'door', 'window', 'other'];
+  return (data?.measurements || [])
+    .map((m) => ({ mm: Math.round(+m.value_mm), kind: kinds.includes(m.kind) ? m.kind : 'other', label: String(m.label || '').slice(0, 80) }))
+    .filter((m) => m.mm > 0 && m.mm < 100000);
 }
 
 /** Trong trang Claude: hỏi qua capability `sample` (tài khoản Claude của người xem, không cần key). */
