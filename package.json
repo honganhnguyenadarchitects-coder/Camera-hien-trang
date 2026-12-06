@@ -1,0 +1,11 @@
+{
+  "name": "camera-hien-trang",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Web app khảo sát hiện trạng: quét AR, ảnh + Claude AI, mặt bằng, mặt đứng, xuất DXF/PDF",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "start": "npx --yes http-server -c-1 -p 8080 ."
+  }
+}
